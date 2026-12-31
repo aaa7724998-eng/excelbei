@@ -31,19 +31,22 @@
   function allocate(grants, leaves) {
     const bal = {}, result = {};
     for (const k in grants) bal[k] = +grants[k] || 0;
-    for (const l of leaves) if (l.src !== undefined) {
-      if (bal[l.src] !== undefined) bal[l.src] -= l.hours;
-      result[l.id] = { pieces: [{ src: l.src, hours: l.hours }], short: 0 };
+    const order = leaves.map((l, i) => [l, i])
+      .sort((a, b) => a[0].date < b[0].date ? -1 : a[0].date > b[0].date ? 1 : a[1] - b[1]).map(([l]) => l);
+    // before = 扣這一筆之前，那個月還剩多少（沒有那個月的時數資料時是 undefined）
+    for (const l of order) if (l.src !== undefined) {
+      const before = bal[l.src];
+      if (before !== undefined) bal[l.src] -= l.hours;
+      result[l.id] = { pieces: [{ src: l.src, hours: l.hours, before }], short: 0 };
     }
-    leaves.map((l, i) => [l, i]).filter(([l]) => l.src === undefined)
-      .sort((a, b) => a[0].date < b[0].date ? -1 : a[0].date > b[0].date ? 1 : a[1] - b[1])
-      .forEach(([l]) => {
+    order.filter((l) => l.src === undefined).forEach((l) => {
         const end = dateIdx(l.date), pieces = [];
         let need = l.hours;
         for (let s = end - WINDOW; s <= end && need > 0; s++) {
           if (!(bal[s] > 0)) continue;
           const h = Math.min(need, bal[s]);
-          bal[s] -= h; need -= h; pieces.push({ src: s, hours: h });
+          pieces.push({ src: s, hours: h, before: bal[s] });
+          bal[s] -= h; need -= h;
         }
         result[l.id] = { pieces, short: need };
       });

@@ -100,6 +100,11 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
   }
   const scroll = (...t) => h('div', { className: 'scroll' }, h('table', {}, ...t));
 
+  // 扣哪個月、還沒扣、扣完剩：拆成幾筆就對齊成幾行
+  const lines = (a) => a.map((x) => h('div', {}, x));
+  const srcText = (r, date) => lines(r.pieces.map((q) => E.pieceText(q.src, date, q.hours)).concat(r.short ? [`時數不足，還差 ${r.short} 小時`] : []));
+  const before = (r) => lines(r.pieces.map((q) => (q.before === undefined ? '—' : String(q.before))));
+  const after = (r) => lines(r.pieces.map((q) => (q.before === undefined ? '—' : String(q.before - q.hours))));
   const cards = (...t) => { const x = scroll(...t); x.classList.add('cards'); return x; };
 
   // ---- 登記
@@ -135,7 +140,10 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
     const body = rows.map((l) => {
       const r = c.result[l.id];
       return h('tr', {}, h('td', {}, l.date.slice(4).replace('-', '/')), h('td', {}, String(l.hours)),
-        h('td', { className: 'src' + (r.short ? ' short' : '') }, r.pieces.map((q) => E.pieceText(q.src, l.date, q.hours)).join('　') + (r.short ? `　時數不足，還差 ${r.short} 小時` : '')),
+        h('td', { className: 'src' + (r.short ? ' short' : '') }, phone.matches
+          ? r.pieces.map((q) => h('div', {}, E.pieceText(q.src, l.date, q.hours), q.before === undefined ? null : h('div', { className: 'hint tight' }, `還沒扣 ${q.before} → 剩 ${q.before - q.hours}`))).concat(r.short ? [h('div', {}, `時數不足，還差 ${r.short} 小時`)] : [])
+          : srcText(r, l.date)),
+        phone.matches ? null : [h('td', {}, before(r)), h('td', { className: 'left' }, after(r))],
         h('td', {}, h('button', { className: 'small del', onclick: async () => {
           if (await ask(`刪除 ${title(p)} ${l.date.slice(4).replace('-', '/')} 的 ${l.hours} 小時？`, '刪除')) { db.leaves = db.leaves.filter((x) => x.id !== l.id); regMsg = []; change(); }
         } }, '刪除')));
@@ -150,7 +158,7 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
       h('p', { className: 'hint' }, p.status ? `已標示「${p.status}」，不能再登記。要恢復請到「人員」。` : (phone.matches ? '打 4 碼日期，再選時數。扣哪個月會自動算。' : '整天打 0511，只扣 2 小時打 0511-02。可一次打好幾天，用空格隔開。扣哪個月會自動算。')),
       regMsg.length ? h('div', { className: 'msg', role: 'alert' }, regMsg.join('\n')) : null,
       shortN ? h('div', { className: 'msg' }, `有 ${shortN} 筆時數不足`) : null,
-      rows.length ? h('table', {}, h('thead', {}, h('tr', {}, ['日期', '時數', '扣哪個月', ''].map((x) => h('th', {}, x)))), h('tbody', {}, body))
+      rows.length ? h('table', {}, h('thead', {}, h('tr', {}, (phone.matches ? ['日期', '時數', '扣哪個月', ''] : ['日期', '時數', '扣哪個月', '還沒扣', '扣完剩', '']).map((x) => h('th', {}, x)))), h('tbody', {}, body))
         : h('p', {}, `${year} 年還沒有登記。`)));
   }
   function focusEntry() { const e = $('entry'); if (e && !phone.matches) e.focus(); } // 手機不自動跳鍵盤
@@ -300,7 +308,8 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
         h('td', { 'data-label': '日期' }, md(r.date)), h('td', { 'data-label': '預定表' }, r.raw),
         h('td', { 'data-label': '時數' }, r.why ? '' : h('select', { 'aria-label': `${r.name} ${md(r.date)} 時數`, onchange: (e) => { r.hours = +e.target.value; render(); } },
           Array.from({ length: 12 }, (_, k) => 12 - k).map((n) => h('option', { value: String(n), selected: n === r.hours }, n === 12 ? '整天' : `${n} 小時`)))),
-        h('td', { className: x && x.short ? 'short' : '', 'data-label': '扣哪個月' }, r.why || (x ? x.pieces.map((q) => E.pieceText(q.src, r.date, q.hours)).join('　') + (x.short ? `　時數不足，還差 ${x.short} 小時` : '') : '不登記')));
+        h('td', { className: x && x.short ? 'short' : '', 'data-label': '扣哪個月' }, r.why || (x ? h('div', {}, srcText(x, r.date)) : '不登記')),
+        h('td', { 'data-label': '還沒扣' }, x ? h('div', {}, before(x)) : ''), h('td', { className: 'left', 'data-label': '扣完剩' }, x ? h('div', {}, after(x)) : ''));
     });
     const back = () => { plan = null; tab = 'reg'; };
     const go = () => {
@@ -309,9 +318,9 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
     };
     return h('div', {}, h('div', { className: 'bar' }, h('h2', {}, `${plan.months.map(([y, m]) => `${y} 年 ${m} 月`).join('、')}預定表的換休`),
       h('button', { className: 'main', disabled: !pick.length, onclick: go }, `登記勾選的 ${pick.length} 筆`), h('button', { onclick: () => { back(); render(); } }, '取消')),
-    h('p', { className: 'hint' }, '預定表沒有寫時數，先都當整天 12 小時，不是整天的請改。已經登記過的會自動跳過。'),
+    h('p', { className: 'hint' }, '預定表沒有寫時數，先都當整天 12 小時，不是整天的請改。已經登記過的會自動跳過。「還沒扣」是扣這一筆之前，那個月剩下的時數。'),
     plan.extra.length ? h('div', { className: 'msg warn' }, `這幾筆網頁有登記，但預定表上沒有換休，請確認是不是改過：${plan.extra.join('、')}`) : null,
-    rows.length ? cards(h('thead', {}, h('tr', {}, ['姓名', '登記', '日期', '預定表', '時數', '扣哪個月'].map((t) => h('th', {}, t)))), h('tbody', {}, rows)) : h('p', {}, '這份預定表沒有換休。'));
+    rows.length ? cards(h('thead', {}, h('tr', {}, ['姓名', '登記', '日期', '預定表', '時數', '扣哪個月', '還沒扣', '扣完剩'].map((t) => h('th', {}, t)))), h('tbody', {}, rows)) : h('p', {}, '這份預定表沒有換休。'));
   }
 
   function viewEmpty() {

@@ -46,6 +46,7 @@ td.in{padding:0;background:var(--input)}td.in input{width:5.5em;border:0;backgro
 .bar .hint{margin:0}
 td input.txt{border:1px solid var(--line);border-radius:4px;padding:4px 8px;width:9em}
 td input.wide{width:13em}.hint.tight{margin:2px 0 0}
+td.left{font-weight:700}td.short+td{vertical-align:top}
 td.pick input{width:20px;height:20px;vertical-align:-4px}tr.off td{color:var(--sub)}
 button.small{padding:2px 8px;font-size:14px}button.del{color:var(--bad)}
 .row{display:flex;gap:8px;justify-content:flex-end}

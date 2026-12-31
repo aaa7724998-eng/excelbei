@@ -16,6 +16,7 @@ assert(!p('0229', 117).error, '117 年是閏年');
 let r = E.allocate({ [E.ym(114, 1)]: 4, [E.ym(114, 2)]: 5, [E.ym(114, 3)]: 30 }, [L('x', '116-01-05')]);
 assert.deepStrictEqual(r.result.x.pieces.map((q) => q.hours), [4, 5, 3]);
 assert.strictEqual(r.bal[E.ym(114, 3)], 27);
+assert.deepStrictEqual(r.result.x.pieces.map((q) => q.before), [4, 5, 30]);
 assert.strictEqual(E.pieceText(E.ym(114, 1), '116-01-05', 4), '(11401)0105-08-12');
 assert.strictEqual(E.pieceText(E.ym(114, 1), '116-01-05', 12), '(11401)0105');
 // 滿 24 個月的當月還能扣，下個月就不行；也不能預支之後的月份
