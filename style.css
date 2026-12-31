@@ -9,7 +9,7 @@ button.main{background:var(--main);border-color:var(--main);color:#fff}
 :focus-visible{outline:3px solid #6bb38f;outline-offset:1px}
 header{background:var(--card);border-bottom:1px solid var(--line);padding:10px 20px;display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center}
 h1{font-size:20px;margin:0}
-h2{font-size:20px;margin:0}
+h2{font-size:20px;margin:0}h3{font-size:17px;margin:20px 0 8px}
 .year{display:flex;align-items:center;gap:6px}.year output{font-weight:700;min-width:5em;text-align:center}
 nav{display:flex;gap:4px}
 nav button{border-color:transparent}

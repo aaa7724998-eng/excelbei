@@ -71,11 +71,82 @@
     return { months, list };
   }
 
+  /* 超勤津貼報表（加班費印領清冊）：只讀姓名、補休、超勤未請領時數。
+     「超勤未請領時數」就是當月可換休時數；「補休」第一列是日期、下一列是總時數。
+     姓名格裡還有身分證字號，只取第一行的姓名，其餘不讀也不存。 */
+  function parseOvertime(wb) {
+    const flat = (c) => text(c).replace(/\s/g, '');
+    for (const s of wb.worksheets) {
+      let ym = null, head = 0, cn = 0, cr = 0, cl = 0;
+      for (let r = 1; r <= Math.min(s.rowCount, 30) && !head; r++) for (let c = 1; c <= s.columnCount; c++) {
+        const t = flat(s.getCell(r, c)), m = /(\d{3})年(\d{1,2})月.*(加班|超勤)/.exec(t);
+        if (m && +m[2] >= 1 && +m[2] <= 12) ym = [+m[1], +m[2]];
+        if (t.startsWith('姓名')) cn = c;
+        if (t.startsWith('補休')) cr = c;
+        if (t.includes('未請領')) { cl = c; head = r; }
+      }
+      if (!ym || !head || !cn || !cr) continue;
+      const rows = [];
+      for (let r = head + 1; r <= s.rowCount; r++) {
+        const c = s.getCell(r, cn); if (c.isMerged && c.master.address !== c.address) continue;
+        const name = text(c).split(/\n/)[0].replace(/[A-Za-z]\d{6,}.*$/, '').replace(/\s/g, ''), left = text(s.getCell(r, cl));
+        if (!name || !/^\d*(\.0+)?$/.test(left) || !/^\d*$/.test(flat(s.getCell(r + 1, cr)))) continue;
+        const days = (text(s.getCell(r, cr)).match(/\d{1,2}/g) || []).map(Number).filter((d) => E.validDate(ym[0], ym[1], d));
+        rows.push({ name, left: +left || 0, days, hours: +flat(s.getCell(r + 1, cr)) || 0 });
+      }
+      if (rows.length) return { ym, rows };
+    }
+    throw new Error('看不出是超勤津貼報表');
+  }
+
+  // 換休月報：左半 1～15 日、右半 16 日起，每天最多 4 格，上面姓名、下面扣哪個月
+  function exportMonth(ExcelJS, data, y, m) {
+    const wb = new ExcelJS.Workbook(), s = wb.addWorksheet('換休', { views: [{ zoomScale: 60 }] });
+    const line = { style: 'thin', color: { indexed: 64 } }, box = { left: line, right: line, top: line, bottom: line }, mid = { horizontal: 'center', vertical: 'middle' };
+    const RED = { argb: 'FFFF0000' }, GREEN = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFC6E0B4' } }, YEL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFF00' } };
+    const put = (r, c, v, font, o) => { const x = s.getCell(r, c); x.value = v; x.style = Object.assign({ font: Object.assign({ name: '新細明體', size: 16, charset: 136 }, font), alignment: mid, border: box }, o); return x; };
+    const last = new Date(y + 1911, m, 0).getDate(), pre = `${y}-${E.pad(m)}-`;
+    [9.14, 15.71, 20.71, 20.71, 20.71, 20.71, 20.71, 20.71, 20.71, 20.71, 20.71, 9.14, 20.71, 20.71, 20.71, 9.14, 9.14, 20.71].forEach((w, i) => { s.getColumn(i + 1).width = w; });
+    s.getRow(1).height = 39.95;
+    for (let r = 2; r <= 34; r++) s.getRow(r).height = 35.1;
+    for (let c = 2; c <= 11; c++) { put(1, c, c === 2 ? `${y}年${m}月 換休` : null, { name: '標楷體', size: 20 }); put(2, c, { 2: '換休日期', 3: '換休人員', 7: '換休日期', 8: '換休人員' }[c] || null, c === 2 || c === 7 ? { name: '細明體', size: 14, bold: true } : { size: 18 }); }
+    ['B1:K1', 'C2:F2', 'H2:K2'].forEach((a) => s.mergeCells(a));
+    const per = data.people.map((p) => ({ p, res: E.allocate(p.grants, data.leaves.filter((l) => l.pid === p.id)).result, n: 0 }));
+    const counts = [];
+    for (let d = 1; d <= 31; d++) {
+      const left = d <= 15, r = 3 + (left ? d - 1 : d - 16) * 2, dc = left ? 2 : 7, nc = left ? 1 : 12;
+      if (d > last) continue;
+      const who = per.map((x) => {
+        const ls = data.leaves.filter((l) => l.pid === x.p.id && l.date === pre + E.pad(d)); if (!ls.length) return null;
+        x.n++;
+        return [x.p.name, ls.flatMap((l) => x.res[l.id].pieces.map((q) => E.pieceText(q.src, l.date, q.hours)).concat(x.res[l.id].short ? [`時數不足差${x.res[l.id].short}`] : [])).join('、')];
+      }).filter(Boolean);
+      counts.push(who.length);
+      put(r, dc, new Date(Date.UTC(y + 1911, m - 1, d)), { name: '細明體', size: 14, bold: true }, { numFmt: 'm"月"d"日"' }); put(r + 1, dc, null);
+      put(r, nc, who.length, { size: 20 }); put(r + 1, nc, null);
+      s.mergeCells(r, dc, r + 1, dc); s.mergeCells(r, nc, r + 1, nc);
+      for (let i = 0; i < 4; i++) {
+        const w = i === 3 && who.length > 4 ? [who.slice(3).map((q) => q[0]).join('、'), who.slice(3).map((q) => q[1]).join('、')] : who[i]; // 超過 4 人併在最後一格
+        put(r, dc + 1 + i, w ? w[0] : null, { color: RED }, { alignment: Object.assign({ shrinkToFit: true }, mid) });
+        put(r + 1, dc + 1 + i, w ? w[1] : null, w ? { name: '微軟正黑體', size: 12 } : {}, w ? { fill: GREEN, alignment: Object.assign({ wrapText: true }, mid) } : {});
+        // 拆成多筆時換行並加高，才看得清楚
+        if (w) s.getRow(r + 1).height = Math.max(s.getRow(r + 1).height, [35.1, 35.1, 50.1][w[1].split('、').length] || 16.7 * w[1].split('、').length);
+      }
+    }
+    const plain = { border: {} }, total = counts.reduce((a, b) => a + b, 0);
+    put(2, 13, '共', { size: 20 }, plain); put(3, 13, { formula: 'SUM(L3:L34)+SUM(A2:A34)', result: total }, { size: 20 }, plain);
+    const list = per.filter((x) => !x.p.status || x.n), half = Math.max(14, Math.ceil(list.length / 2));
+    list.forEach((x, i) => { const k = i < half ? 0 : 1, r = 2 + (i % half); put(r, 14 + k, x.p.name, { size: 20, color: RED }, { fill: YEL }); put(r, 16 + k, x.n, { size: 20 }); });
+    put(1, 18, '共', { name: '標楷體', size: 20 }, plain); put(2, 18, { formula: `SUM(P2:Q${half + 1})`, result: total }, { size: 20 }, plain);
+    s.pageSetup = { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 1, printArea: `B$1:K$${last === 31 ? 34 : 32}`, margins: { left: 0.25, right: 0.25, top: 0.75, bottom: 0.75, header: 0.3, footer: 0.3 } };
+    return wb;
+  }
+
   function importWorkbook(wb) {
     const ws = wb.getWorksheet('換休管制表');
     if (!ws) {
-      let roster = true; try { parseRoster(wb); } catch (e) { roster = false; }
-      throw new Error(roster ? '這是勤務預定表。請先匯入換休的 Excel，再按「匯入預定表」。' : '找不到「換休管制表」工作表');
+      const is = (f) => { try { f(wb); return true; } catch (e) { return false; } };
+      throw new Error(is(parseRoster) || is(parseOvertime) ? '這是預定表或超勤報表。請先匯入換休的 Excel，再按「匯入預定表／超勤」。' : '找不到「換休管制表」工作表');
     }
     if (text(ws.getCell('A1')) === OLD_MARK) throw new Error('這是舊版網頁匯出的檔案，只供查看。要還原資料請用「還原備份」。');
     const warnings = [], people = [], leaves = [], issues = [];
@@ -442,6 +513,6 @@
     g.getColumn(1).width = 20; for (let c = 2; c <= last; c++) g.getColumn(c).width = 14;
   }
 
-  const api = { importWorkbook, exportWorkbook, parsePiece, parseRoster, regYears, usable };
+  const api = { importWorkbook, exportWorkbook, parsePiece, parseRoster, parseOvertime, exportMonth, regYears, usable };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Excel = api;
 })(typeof self !== 'undefined' ? self : this);

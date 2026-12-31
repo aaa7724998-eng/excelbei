@@ -323,6 +323,48 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
     rows.length ? cards(h('thead', {}, h('tr', {}, ['姓名', '登記', '日期', '預定表', '時數', '扣哪個月', '還沒扣', '扣完剩'].map((t) => h('th', {}, t)))), h('tbody', {}, rows)) : h('p', {}, '這份預定表沒有換休。'));
   }
 
+  // ---- 匯入超勤報表：帶入當月時數，並核對補休
+  let ot = null;
+  function openOt({ ym: [y, m], rows }) {
+    const key = E.ym(y, m), pre = `${y}-${E.pad(m)}-`, find = (n) => db.people.find((p) => p.name.replace(/\s/g, '') === n);
+    ot = { y, m, key, unknown: rows.filter((r) => !find(r.name)).map((r) => r.name), grants: [], miss: [], notes: [] };
+    rows.forEach((r) => {
+      const p = find(r.name); if (!p) return;
+      const cur = p.grants[key]; ot.grants.push({ p, cur, left: r.left, on: (cur || 0) !== r.left || cur === undefined });
+      const ls = db.leaves.filter((l) => l.pid === p.id && l.date.startsWith(pre)), mineDays = new Set(ls.map((l) => +l.date.slice(-2)));
+      const each = r.days.length && r.hours / r.days.length <= 12 && Number.isInteger(r.hours / r.days.length) ? r.hours / r.days.length : 12;
+      const miss = r.days.filter((d) => !mineDays.has(d)), extra = [...mineDays].filter((d) => !r.days.includes(d));
+      miss.forEach((d) => ot.miss.push({ p, date: pre + E.pad(d), hours: each, on: false }));
+      if (extra.length) ot.notes.push(`${p.name}：網頁有登記 ${extra.map((d) => `${m}/${d}`).join('、')}，報表的補休沒有`);
+      const sum = ls.reduce((a, l) => a + l.hours, 0);
+      if (!miss.length && !extra.length && sum !== r.hours) ot.notes.push(`${p.name}：日期相同，但時數不同（網頁 ${sum}、報表 ${r.hours}）`);
+    });
+    tab = 'ot'; notice = [];
+  }
+  function viewOt() {
+    const g = ot.grants.filter((x) => x.on), q = ot.miss.filter((x) => x.on), diff = ot.grants.filter((x) => (x.cur || 0) !== x.left || x.cur === undefined);
+    const box = (x, label) => h('td', { className: 'pick' }, h('input', { type: 'checkbox', checked: x.on, 'aria-label': label, onchange: (e) => { x.on = e.target.checked; render(); } }));
+    const back = () => { ot = null; tab = 'reg'; };
+    const go = () => {
+      g.forEach((x) => { x.p.grants[ot.key] = x.left; });
+      q.forEach((x) => db.leaves.push({ id: uid('l'), pid: x.p.id, date: x.date, hours: x.hours }));
+      notice = [`已帶入 ${g.length} 人的 ${ot.y} 年 ${ot.m} 月時數${q.length ? `，並補登 ${q.length} 筆換休` : ''}。`]; year = ot.y; back(); tab = q.length ? 'table' : 'grant'; change(); window.scrollTo(0, 0);
+    };
+    const ok = !ot.miss.length && !ot.notes.length;
+    return h('div', {}, h('div', { className: 'bar' }, h('h2', {}, `${ot.y} 年 ${ot.m} 月超勤報表`),
+      h('button', { className: 'main', disabled: !g.length && !q.length, onclick: go }, q.length ? `帶入 ${g.length} 人時數、補登 ${q.length} 筆` : `帶入 ${g.length} 人的時數`), h('button', { onclick: () => { back(); render(); } }, '取消')),
+    ot.unknown.length ? h('div', { className: 'msg warn' }, `換休檔沒有這些人，略過：${ot.unknown.join('、')}`) : null,
+    h('h3', {}, '補休核對'),
+    ok ? h('p', {}, '報表的補休和網頁登記的換休完全一致。') : null,
+    ot.notes.length ? h('div', { className: 'msg warn' }, ot.notes.join('\n')) : null,
+    ot.miss.length ? [h('p', { className: 'hint' }, `報表有補休、網頁沒登記的 ${ot.miss.length} 筆。確認是漏登的就打勾，會一起補登。`),
+      cards(h('thead', {}, h('tr', {}, ['姓名', '補登', '日期', '時數'].map((t) => h('th', {}, t)))), h('tbody', {}, ot.miss.map((x) => h('tr', {}, h('td', {}, title(x.p)), box(x, `補登 ${x.p.name} ${x.date}`), h('td', { 'data-label': '日期' }, x.date.slice(4).replace('-', '/')), h('td', { 'data-label': '時數' }, String(x.hours))))))] : null,
+    h('h3', {}, '當月可換休時數'),
+    h('p', { className: 'hint' }, diff.length ? `報表的「超勤未請領時數」就是當月可換休時數。有 ${diff.length} 人和網頁不同，打勾的會帶入。` : `${ot.grants.length} 人都和網頁一樣，不用帶入。`),
+    diff.length ? cards(h('thead', {}, h('tr', {}, ['姓名', '帶入', '網頁原本', '報表'].map((t) => h('th', {}, t)))), h('tbody', {}, diff.map((x) => h('tr', { className: x.on ? '' : 'off' }, h('td', {}, title(x.p)), box(x, `帶入 ${x.p.name}`),
+      h('td', { 'data-label': '網頁原本' }, x.cur === undefined ? '（空白）' : String(x.cur)), h('td', { className: 'left', 'data-label': '報表' }, String(x.left)))))) : null);
+  }
+
   function viewEmpty() {
     return h('section', { className: 'card empty' }, h('h2', {}, '開始使用'), h('ul', {},
       h('li', {}, h('button', { className: 'main', onclick: () => $('fExcel').click() }, '匯入 Excel'), '　把現在用的換休 Excel 讀進來'),
@@ -340,13 +382,13 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
   }
   function render() {
     document.body.classList.toggle('blank', !db.people.length);
-    ['bMenu', 'bRoster', 'bExport', 'bBackup', 'bClose'].forEach((b) => { $(b).hidden = !db.people.length; });
+    ['bMenu', 'bRoster', 'bExport', 'bMonth', 'bBackup', 'bClose'].forEach((b) => { $(b).hidden = !db.people.length; });
     $('year').textContent = `${year} 年`;
-    if ((tab === 'issues' && !db.issues.length) || (tab === 'plan' && !plan)) tab = 'reg';
-    $('tabs').replaceChildren(...TABS.concat(db.issues.length ? [['issues', `待確認 (${db.issues.length})`]] : []).map(([k, t]) => h('button', { role: 'tab', 'aria-selected': String(k === tab), onclick: () => { tab = k; plan = null; notice = []; regMsg = []; render(); window.scrollTo(0, 0); }, 'aria-label': t },
+    if ((tab === 'issues' && !db.issues.length) || (tab === 'plan' && !plan) || (tab === 'ot' && !ot)) tab = 'reg';
+    $('tabs').replaceChildren(...TABS.concat(db.issues.length ? [['issues', `待確認 (${db.issues.length})`]] : []).map(([k, t]) => h('button', { role: 'tab', 'aria-selected': String(k === tab), onclick: () => { tab = k; plan = ot = null; notice = []; regMsg = []; render(); window.scrollTo(0, 0); }, 'aria-label': t },
       phone.matches ? { table: '扣時數', bal: '剩餘', grant: '每月' }[k] || t : t)));
     const old = document.querySelector('.scroll,.people'), pos = old && [old.scrollLeft, old.scrollTop];
-    const v = db.people.length ? { reg: viewReg, table: viewTable, bal: viewBal, grant: viewGrant, people: viewPeople, issues: viewIssues, plan: viewPlan }[tab]() : viewEmpty();
+    const v = db.people.length ? { reg: viewReg, table: viewTable, bal: viewBal, grant: viewGrant, people: viewPeople, issues: viewIssues, plan: viewPlan, ot: viewOt }[tab]() : viewEmpty();
     $('view').replaceChildren(...(notice.length ? [h('div', { className: 'msg warn', role: 'status' }, notice.join('\n'))] : []), v);
     const now = document.querySelector('.scroll,.people');
     if (pos && now && $('view').dataset.tab === tab) { now.scrollLeft = pos[0]; now.scrollTop = pos[1]; }
@@ -375,7 +417,7 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
     if (!a) return;
     if (dirty && a !== 'alt') { await backup(); notice = ['備份已下載。確認檔案有存好，再按一次「關閉檔案」。']; render(); return; }
     try { localStorage.removeItem(KEY); } catch (e) { /* 無法存取時本來就沒有存檔 */ }
-    setTpl(null);     plan = null; load(); tab = 'reg'; year = today.y; who = ''; draft = ''; regMsg = []; notice = ['已關閉。可以匯入新的檔案了。']; render();
+    setTpl(null);     plan = ot = null; load(); tab = 'reg'; year = today.y; who = ''; draft = ''; regMsg = []; notice = ['已關閉。可以匯入新的檔案了。']; render();
   };
   $('bBackup').onclick = () => backup();
   async function backup() {
@@ -430,13 +472,31 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
       tab = db.issues.length ? 'issues' : 'reg'; change();
     } catch (e) { fail(new Error('匯入失敗：' + e.message)); }
   };
+  $('bMonth').onclick = () => {
+    const n = {}; db.leaves.forEach((l) => { const k = E.dateIdx(l.date); n[k] = (n[k] || new Set()).add(l.pid + l.date); });
+    const ks = [...new Set([NOW, NOW + 1, ...Object.keys(n).map(Number)])].sort((a, b) => b - a), def = E.yOf(NOW) === year ? NOW : Math.max(...ks.filter((k) => E.yOf(k) === year), -1);
+    $('mSel').replaceChildren(...ks.map((k) => h('option', { value: String(k), selected: k === def }, `${E.yOf(k)}年${E.mOf(k)}月（${n[k] ? n[k].size : 0} 人次）`)));
+    $('mNo').onclick = () => $('dlgM').close();
+    $('mYes').onclick = async () => {
+      const k = +$('mSel').value; $('dlgM').close();
+      try {
+        const wb = window.Excel.exportMonth(await excelJS(), db, E.yOf(k), E.mOf(k));
+        download(new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `${E.yOf(k)}年${E.mOf(k)}月換休.xlsx`);
+      } catch (e) { fail(e); }
+    };
+    $('dlgM').showModal();
+  };
   $('bRoster').onclick = () => $('fRoster').click();
   $('fRoster').onchange = async (ev) => {
     const f = ev.target.files[0]; ev.target.value = ''; if (!f) return;
     try {
       const J = await excelJS(), wb = new J.Workbook(); await wb.xlsx.load(await f.arrayBuffer());
-      openPlan(window.Excel.parseRoster(wb)); render(); window.scrollTo(0, 0);
-    } catch (e) { fail(new Error('預定表匯入失敗：' + e.message)); }
+      const X = window.Excel; let roster, over; plan = ot = null;
+      try { roster = X.parseRoster(wb); } catch (e) { /* 不是預定表，再看是不是超勤報表 */ }
+      if (!roster) try { over = X.parseOvertime(wb); } catch (e) { throw new Error('看不出是勤務預定表或超勤津貼報表'); }
+      if (roster) openPlan(roster); else openOt(over);
+      render(); window.scrollTo(0, 0);
+    } catch (e) { fail(new Error('匯入失敗：' + e.message)); }
   };
   $('fJson').onchange = async (ev) => {
     const f = ev.target.files[0]; ev.target.value = ''; if (!f) return;

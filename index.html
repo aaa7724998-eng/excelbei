@@ -8,7 +8,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <title>換休登記</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css?v=0373eebab7">
+<link rel="stylesheet" href="style.css?v=ad0b138c40">
 </head>
 <body>
 <header>
@@ -18,8 +18,9 @@
   <button id="bMenu" aria-expanded="false" aria-controls="files">檔案</button>
   <div class="files" id="files">
     <span id="saved" role="status"></span>
-    <button id="bRoster">匯入預定表</button>
+    <button id="bRoster">匯入預定表／超勤</button>
     <button id="bExport">匯出 Excel</button>
+    <button id="bMonth">匯出月報</button>
     <button id="bBackup" class="main">下載備份</button>
     <button id="bClose">關閉檔案</button>
   </div>
@@ -35,9 +36,13 @@
 <p><label><input type="checkbox" id="xLive"> 登記分頁放公式，可以直接在 Excel 裡登記（檔案較大）</label></p>
 <p class="hint">沒勾的年份，紀錄照樣會在換休管制表裡。在網頁上登記的年份建議要勾，不然之後再匯入時，扣的月份就固定，不會重新計算。</p>
 <div class="row"><button id="xNo">取消</button><button id="xYes" class="main">匯出</button></div></dialog>
+<dialog id="dlgM"><h2>匯出換休月報</h2>
+<p><label>月份 <select id="mSel"></select></label></p>
+<p class="hint">照「115年12月 換休」那張的版面，列出每天誰換休、扣哪個月。</p>
+<div class="row"><button id="mNo">取消</button><button id="mYes" class="main">匯出</button></div></dialog>
 <noscript>這個網頁需要開啟 JavaScript。</noscript>
 <script src="engine.js?v=1dfdc2a5a7"></script>
-<script src="excel.js?v=246d657627"></script>
-<script src="app.js?v=33d579a371"></script>
+<script src="excel.js?v=75bc5e4d14"></script>
+<script src="app.js?v=d8008af646"></script>
 </body>
 </html>
