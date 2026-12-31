@@ -8,7 +8,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <title>換休登記</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css?v=bed5f5bb09">
+<link rel="stylesheet" href="style.css?v=84de8275ae">
 </head>
 <body>
 <header>
@@ -25,9 +25,15 @@
 </header>
 <main id="view"><p>載入中… 如果一直停在這裡，請按 Ctrl + F5 重新整理。</p></main>
 <dialog id="dlg"><p id="dlgText"></p><div class="row"><button id="dlgNo">取消</button><button id="dlgAlt" hidden></button><button id="dlgYes" class="main">確定</button></div></dialog>
+<dialog id="dlgX"><h2>匯出 Excel</h2>
+<p>一定會有：換休管制表、換休</p>
+<p>要保留哪幾年的登記分頁？</p>
+<div id="xYears"></div>
+<p class="hint">沒勾的年份，結果照樣會在換休管制表裡；只是之後再匯入網頁時，那年扣的月份就固定，不會重新計算。</p>
+<div class="row"><button id="xNo">取消</button><button id="xYes" class="main">匯出</button></div></dialog>
 <noscript>這個網頁需要開啟 JavaScript。</noscript>
 <script src="engine.js?v=dcdee66e6d"></script>
-<script src="excel.js?v=f30ce8a740"></script>
-<script src="app.js?v=57e1956232"></script>
+<script src="excel.js?v=37f2ef3734"></script>
+<script src="app.js?v=ce4637f63d"></script>
 </body>
 </html>

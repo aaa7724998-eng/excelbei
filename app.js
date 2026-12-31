@@ -18,7 +18,8 @@
     d.leaves.forEach((l) => {
       if (!ids.has(l.pid) || !/^\d{3}-\d\d-\d\d$/.test(l.date) || !(l.hours >= 1 && l.hours <= 12)) throw new Error('備份檔的登記資料有問題');
     });
-    return { version: 1, people: d.people, leaves: d.leaves, issues: (Array.isArray(d.issues) ? d.issues : []).filter((i) => ids.has(i.pid)) };
+    return { version: 1, people: d.people, leaves: d.leaves, issues: (Array.isArray(d.issues) ? d.issues : []).filter((i) => ids.has(i.pid)),
+      dropYears: (Array.isArray(d.dropYears) ? d.dropYears : []).filter(Number.isInteger) };
   }
   function load() {
     try {
@@ -286,12 +287,21 @@
     download(new Blob([JSON.stringify(db)], { type: 'application/json' }), `換休備份${stamp()}.json`);
     dirty = 0; lastBackup = `${today.m}/${t0.getDate()}`; store(); status();
   }
-  $('bExport').onclick = async () => {
-    if (!db.people.length) return fail(new Error('還沒有資料可以匯出'));
-    try {
-      const buf = await window.Excel.exportWorkbook(await excelJS(), db).xlsx.writeBuffer();
-      download(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `換休管制表${stamp()}.xlsx`);
-    } catch (e) { fail(e); }
+  $('bExport').onclick = () => {
+    const ys = window.Excel.regYears(db), drop = new Set(db.dropYears || []), d = $('dlgX');
+    $('xYears').replaceChildren(...(ys.length ? ys.map((y) => h('label', {}, h('input', { type: 'checkbox', checked: !drop.has(y), onchange: (e) => {
+      if (e.target.checked) drop.delete(y); else drop.add(y);
+      db.dropYears = [...drop]; store();
+    } }), ` ${y}登記`)) : [h('p', { className: 'hint' }, '目前沒有在網頁上登記的年份，所以沒有登記分頁。')]));
+    $('xNo').onclick = () => d.close();
+    $('xYes').onclick = async () => {
+      d.close();
+      try {
+        const wb = window.Excel.exportWorkbook(await excelJS(), db, ys.filter((y) => !drop.has(y)));
+        download(new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `換休管制表${stamp()}.xlsx`);
+      } catch (e) { fail(e); }
+    };
+    d.showModal();
   };
   $('fExcel').onchange = async (ev) => {
     const f = ev.target.files[0]; ev.target.value = ''; if (!f) return;
@@ -300,7 +310,7 @@
       const J = await excelJS(), wb = new J.Workbook(); await wb.xlsx.load(await f.arrayBuffer());
       const r = window.Excel.importWorkbook(wb); notice = [];
       if (!(await replaceOk())) return render();
-      db = checkDb(r.data); who = '';
+      db = checkDb({ ...r.data, dropYears: db.dropYears }); who = '';
       notice = [`匯入完成：${db.people.length} 人、${db.leaves.length} 筆登記。`, ...(db.issues.length ? [`有 ${db.issues.length} 筆看不懂，列在下面，請確認。`] : []), ...r.warnings];
       tab = db.issues.length ? 'issues' : 'reg'; change();
     } catch (e) { fail(new Error('匯入失敗：' + e.message)); }

@@ -44,8 +44,17 @@ assert.strictEqual(X.parsePiece('(11201)622', 112).date, '112-06-22');
   assert.strictEqual(data.issues[1].why, '括號裡只有年份，少了月份'); assert.strictEqual(data.issues[1].guess, '(11401)0203');
   const a = data.people[0];
   assert.strictEqual(E.allocate(a.grants, data.leaves.filter((l) => l.pid === a.id)).bal[E.ym(114, 1)], 6);
-  const out = new ExcelJS.Workbook(); await out.xlsx.load(await X.exportWorkbook(ExcelJS, data).xlsx.writeBuffer());
-  const all = []; out.worksheets[0].eachRow((q) => all.push(...q.values)); assert(all.includes('(11401)0110-08-10'));
-  assert.throws(() => X.importWorkbook(out), /還原備份/);
+  // 匯出再匯入：餘額、登記、狀態、待確認都要一樣，不管留不留登記分頁
+  const b0 = data.people.map((q) => E.allocate(q.grants, data.leaves.filter((l) => l.pid === q.id)).bal);
+  assert.deepStrictEqual(X.regYears(data), [116]);
+  for (const keep of [[116], []]) {
+    const out = new ExcelJS.Workbook(); await out.xlsx.load(await X.exportWorkbook(ExcelJS, data, keep).xlsx.writeBuffer());
+    assert.deepStrictEqual(out.worksheets.map((q) => q.name), ['換休管制表', '換休', ...keep.map((y) => y + '登記')]);
+    const back = X.importWorkbook(out);
+    assert.deepStrictEqual(back.data.people.map((q) => E.allocate(q.grants, back.data.leaves.filter((l) => l.pid === q.id)).bal), b0);
+    assert.strictEqual(back.data.leaves.length, 3); assert.strictEqual(back.data.issues.length, 2);
+    assert.strictEqual(back.data.leaves.filter((l) => l.src === undefined).length, keep.length);
+    assert.strictEqual(back.data.people[1].status, '調走');
+  }
   console.log('全部通過');
 })().catch((e) => { console.error(e); process.exit(1); });
