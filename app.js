@@ -292,11 +292,13 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
     const on = (x) => memo[x.year] ?? x.auto;
     $('xYears').replaceChildren(...ys.map((x) => h('label', {}, h('input', { type: 'checkbox', checked: on(x), onchange: (e) => { memo[x.year] = e.target.checked; store(); } }),
       ` ${x.year}登記 `, h('span', { className: 'hint' }, x.count ? `${x.count} 筆` : '空白頁'))));
+    $('xLive').checked = memo.live ?? true;
+    $('xLive').onchange = (e) => { memo.live = e.target.checked; store(); };
     $('xNo').onclick = () => d.close();
     $('xYes').onclick = async () => {
       d.close();
       try {
-        const wb = window.Excel.exportWorkbook(await excelJS(), db, ys.filter(on).map((x) => x.year));
+        const wb = window.Excel.exportWorkbook(await excelJS(), db, ys.filter(on).map((x) => x.year), $('xLive').checked);
         download(new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `換休管制表${stamp()}.xlsx`);
       } catch (e) { fail(e); }
     };

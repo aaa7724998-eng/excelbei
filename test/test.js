@@ -47,9 +47,9 @@ assert.strictEqual(X.parsePiece('(11201)622', 112).date, '112-06-22');
   // 匯出再匯入：餘額、登記、狀態、待確認都要一樣，不管留不留登記分頁
   const b0 = data.people.map((q) => E.allocate(q.grants, data.leaves.filter((l) => l.pid === q.id)).bal);
   assert.deepStrictEqual(X.regYears(data, 116).map((x) => [x.year, x.count, x.auto]), [[115, 2, false], [116, 1, true], [117, 0, false]]);
-  for (const keep of [[116], [], [115], [115, 116, 117]]) {
-    const out = new ExcelJS.Workbook(); await out.xlsx.load(await X.exportWorkbook(ExcelJS, data, keep).xlsx.writeBuffer());
-    assert.deepStrictEqual(out.worksheets.map((q) => q.name), ['換休管制表', '換休', ...keep.map((y) => y + '登記')]);
+  for (const [keep, live] of [[[116]], [[]], [[115]], [[115, 116, 117]], [[116], 1], [[115, 116, 117], 1]]) {
+    const out = new ExcelJS.Workbook(); await out.xlsx.load(await X.exportWorkbook(ExcelJS, data, keep, live).xlsx.writeBuffer());
+    assert.deepStrictEqual(out.worksheets.filter((q) => q.state !== 'hidden').map((q) => q.name), ['換休管制表', '換休', ...keep.map((y) => y + '登記')]);
     const back = X.importWorkbook(out);
     assert.deepStrictEqual(back.data.people.map((q) => E.allocate(q.grants, back.data.leaves.filter((l) => l.pid === q.id)).bal), b0);
     assert.strictEqual(back.data.leaves.length, 3); assert.strictEqual(back.data.issues.length, 2);

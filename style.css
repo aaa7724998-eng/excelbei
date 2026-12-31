@@ -51,4 +51,4 @@ button.small{padding:2px 8px;font-size:14px}button.del{color:var(--bad)}
 dialog{border:1px solid var(--line);border-radius:10px;padding:20px;max-width:460px}dialog::backdrop{background:#0005}#dlgText{margin:0 0 16px;white-space:pre-line}
 @media(max-width:760px){header,main{padding:12px}.files{margin-left:0}.reg{grid-template-columns:minmax(0,1fr)}.people{max-height:200px}nav{overflow:auto;width:100%}}
 @media print{header,.bar,.entry,.hint,.people{display:none!important}.scroll{overflow:visible;max-height:none;border:0}main{padding:0}.reg{display:block}table{font-size:10px}}
-#xYears{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px 20px}#xYears .hint{margin:0}#xYears label{cursor:pointer}#xYears input{width:18px;height:18px;vertical-align:-3px}
+#xYears{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px 20px}#xYears .hint{margin:0}#xYears label{cursor:pointer}#dlgX input{width:18px;height:18px;vertical-align:-3px}

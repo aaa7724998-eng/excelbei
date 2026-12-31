@@ -8,7 +8,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <title>換休登記</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css?v=8e373b42d6">
+<link rel="stylesheet" href="style.css?v=5db88c89f6">
 </head>
 <body>
 <header>
@@ -29,11 +29,12 @@
 <p>一定會有：換休管制表、換休</p>
 <p>要保留哪幾年的登記分頁？</p>
 <div id="xYears"></div>
+<p><label><input type="checkbox" id="xLive"> 登記分頁放公式，可以直接在 Excel 裡登記（檔案較大）</label></p>
 <p class="hint">沒勾的年份，紀錄照樣會在換休管制表裡。在網頁上登記的年份建議要勾，不然之後再匯入時，扣的月份就固定，不會重新計算。</p>
 <div class="row"><button id="xNo">取消</button><button id="xYes" class="main">匯出</button></div></dialog>
 <noscript>這個網頁需要開啟 JavaScript。</noscript>
 <script src="engine.js?v=dcdee66e6d"></script>
-<script src="excel.js?v=1092de5f72"></script>
-<script src="app.js?v=27607d7f41"></script>
+<script src="excel.js?v=1efbf8fd4c"></script>
+<script src="app.js?v=c644a991b2"></script>
 </body>
 </html>
