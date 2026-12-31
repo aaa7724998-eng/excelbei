@@ -1,0 +1,6 @@
+# 含個資的檔案不進版控
+*.xlsx
+*.xls
+*.xlsm
+換休備份*.json
+node_modules/

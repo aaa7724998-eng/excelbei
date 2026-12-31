@@ -1,0 +1,52 @@
+:root{--ink:#1d2a24;--sub:#5c6b63;--line:#cfd8d2;--bg:#f4f7f5;--card:#fff;--main:#1f6b4a;--soft:#e2efe6;--input:#fff6d9;--auto:#dcebf7;--bad:#b3261e;--badbg:#fde4e1;--warn:#8a5a00;--warnbg:#fff0cc}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif}
+button,input{font:inherit;color:inherit}
+button{border:1px solid var(--line);background:var(--card);border-radius:6px;padding:6px 12px;cursor:pointer;white-space:nowrap}
+button:hover{border-color:var(--main)}
+button.main{background:var(--main);border-color:var(--main);color:#fff}
+:focus-visible{outline:3px solid #6bb38f;outline-offset:1px}
+header{background:var(--card);border-bottom:1px solid var(--line);padding:10px 20px;display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center}
+h1{font-size:20px;margin:0}
+h2{font-size:20px;margin:0}
+.year{display:flex;align-items:center;gap:6px}.year output{font-weight:700;min-width:5em;text-align:center}
+nav{display:flex;gap:4px}
+nav button{border-color:transparent}
+nav button[aria-selected=true]{background:var(--soft);color:var(--main);font-weight:700}
+.files{margin-left:auto;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#saved{font-size:14px;color:var(--sub)}#saved.due{color:var(--warn)}
+main{padding:20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:20px}
+.empty{max-width:640px;margin:40px auto}.empty li{margin:8px 0}
+.reg{display:grid;grid-template-columns:260px minmax(0,1fr);gap:20px;align-items:start}
+.people{list-style:none;margin:0;padding:0;max-height:calc(100vh - 130px);overflow:auto;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+.people button{width:100%;border:0;border-bottom:1px solid var(--line);border-radius:0;display:flex;justify-content:space-between;gap:8px;text-align:left;background:none}
+.people button[aria-current=true]{background:var(--soft);font-weight:700}
+.people .gone{color:var(--sub)}
+.stats{display:flex;flex-wrap:wrap;gap:8px 28px;margin:12px 0 16px}
+.stats b{font-size:22px;font-variant-numeric:tabular-nums}.stats span{color:var(--sub);font-size:14px;display:block}
+.stats .hot b{color:var(--warn)}
+.entry{display:flex;gap:8px;flex-wrap:wrap}
+.entry input{flex:1 1 240px;background:var(--input);border:1px solid #d9c98f;border-radius:6px;padding:8px 12px;font-size:18px}
+.hint{color:var(--sub);font-size:14px;margin:6px 0 16px}
+.msg{padding:8px 12px;border-radius:6px;margin:8px 0;background:var(--badbg);color:var(--bad);white-space:pre-line}
+.msg.warn{background:var(--warnbg);color:var(--warn)}
+.scroll{overflow:auto;max-height:calc(100vh - 200px);border:1px solid var(--line);border-radius:8px;background:var(--card)}
+table{border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums}
+th,td{border-right:1px solid var(--line);border-bottom:1px solid var(--line);padding:4px 10px;text-align:center;white-space:nowrap}
+thead th{position:sticky;top:0;background:var(--soft);z-index:2}
+tbody th,thead th:first-child{position:sticky;left:0;background:var(--soft);font-weight:400;z-index:1}thead th:first-child{z-index:3}
+.list table{width:100%}.list td.src{text-align:left}
+td.auto{background:var(--auto)}td.zero{color:#9aa69f}td.old{background:#ececec;color:#777}td.sum{font-weight:700;background:#f3f6f4}
+.short{color:var(--bad);font-weight:700}td.short{background:var(--badbg)}
+.gone{color:#777}thead th.gone{background:#ddd}
+td.in{padding:0;background:var(--input)}td.in input{width:5.5em;border:0;background:none;text-align:center;padding:5px 4px}td.in input.bad{background:var(--badbg)}
+.bar{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-bottom:12px}
+.bar .hint{margin:0}
+td input.txt{border:1px solid var(--line);border-radius:4px;padding:4px 8px;width:9em}
+button.small{padding:2px 8px;font-size:14px}button.del{color:var(--bad)}
+.row{display:flex;gap:8px;justify-content:flex-end}
+dialog{border:1px solid var(--line);border-radius:10px;padding:20px;max-width:460px}dialog::backdrop{background:#0005}#dlgText{margin:0 0 16px;white-space:pre-line}
+@media(max-width:760px){header,main{padding:12px}.files{margin-left:0}.reg{grid-template-columns:minmax(0,1fr)}.people{max-height:200px}nav{overflow:auto;width:100%}}
+@media print{header,.bar,.entry,.hint,.people{display:none!important}.scroll{overflow:visible;max-height:none;border:0}main{padding:0}.reg{display:block}table{font-size:10px}}
