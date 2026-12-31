@@ -8,7 +8,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <title>換休登記</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=bed5f5bb09">
 </head>
 <body>
 <header>
@@ -23,11 +23,11 @@
   </div>
   <input type="file" id="fExcel" accept=".xlsx" hidden><input type="file" id="fJson" accept=".json" hidden>
 </header>
-<main id="view"></main>
+<main id="view"><p>載入中… 如果一直停在這裡，請按 Ctrl + F5 重新整理。</p></main>
 <dialog id="dlg"><p id="dlgText"></p><div class="row"><button id="dlgNo">取消</button><button id="dlgAlt" hidden></button><button id="dlgYes" class="main">確定</button></div></dialog>
 <noscript>這個網頁需要開啟 JavaScript。</noscript>
-<script src="engine.js"></script>
-<script src="excel.js"></script>
-<script src="app.js"></script>
+<script src="engine.js?v=dcdee66e6d"></script>
+<script src="excel.js?v=f30ce8a740"></script>
+<script src="app.js?v=57e1956232"></script>
 </body>
 </html>

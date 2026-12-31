@@ -238,7 +238,7 @@
       h('li', {}, h('button', { className: 'main', onclick: () => $('fExcel').click() }, '匯入 Excel'), '　把現在用的換休 Excel 讀進來'),
       h('li', {}, h('button', { onclick: () => $('fJson').click() }, '還原備份'), '　已經用過，換電腦或換瀏覽器時'),
       h('li', {}, h('button', { onclick: () => { db.people.push({ id: uid('p'), name: '新人員', status: '', grants: {} }); tab = 'people'; change(); } }, '從空白開始'))),
-    h('p', { className: 'hint' }, '姓名和時數只存在這台電腦的這個瀏覽器，不會上傳。清除瀏覽器資料就會不見，請記得下載備份。'));
+    h('p', { className: 'hint' }, '姓名和時數只存在這台電腦的這個瀏覽器，不會上傳。清除瀏覽器資料就會不見，請記得下載備份。請不要用無痕視窗，關掉視窗資料就會消失。'));
   }
 
   function status() {

@@ -20,3 +20,5 @@ GitHub 倉庫 → Settings → Pages → Source 選 *Deploy from a branch* → �
 ## 開發
 
 `node test/test.js` 執行測試（使用虛構資料）。Excel 讀寫使用 [ExcelJS](https://github.com/exceljs/exceljs) 4.4.0（MIT，放在 `vendor/`）。
+
+改了 `style.css` 或任何 `.js` 後要執行 `node version.js`，更新 `index.html` 裡的版本碼，避免瀏覽器把新畫面配上舊程式。測試會檢查。

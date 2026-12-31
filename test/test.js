@@ -1,4 +1,5 @@
 // node test/test.js   （全部使用虛構資料）
+require('child_process').execFileSync(process.execPath, [require('path').join(__dirname, '../version.js'), '--check'], { stdio: 'inherit' });
 const assert = require('assert');
 const E = require('../engine.js'), X = require('../excel.js'), ExcelJS = require('../vendor/exceljs.min.js');
 const L = (id, date, hours = 12, src) => ({ id, pid: 'a', date, hours, ...(src === undefined ? {} : { src }) });
