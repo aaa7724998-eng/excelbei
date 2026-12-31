@@ -153,18 +153,19 @@
       const s = wb.addWorksheet(tab, { properties: { defaultRowHeight: 15.75 } }), a = (o) => Object.assign({ horizontal: 'center', vertical: 'middle' }, o);
       s.getColumn(1).width = 12.57; for (let c = 2; c <= 8; c++) s.getColumn(c).width = 10.57;
       for (let r = 1; r <= 36; r++) s.getRow(r).height = r < 5 ? 15 : r < 9 ? 15.75 : r === 9 ? 19.9 : r < 30 ? ((r - 10) % 4 ? 28.15 : 16.5) : 16.9;
-      const u = (t) => ({ font: { name: F, size: 14, underline: true }, text: ` ${t} ` }), n = (t) => ({ font: { name: F, size: 14 }, text: t });
+      const u = (t) => ({ font: { name: F, size: 14, underline: true }, text: ` ${t} ` }), n = (t) => ({ font: { name: F, size: 14 }, text: t }), big = (t, underline) => ({ font: { name: F, size: 18, underline }, text: ` ${t} ` }); // 時數用大字
       ['A1:H3', 'A4:H8', 'A9:H9', 'A30:H33', 'A34:H35'].forEach((q) => s.mergeCells(q));
       Object.assign(s.getCell('A1'), { value: `${org.bureau}未報超勤時數換補休申請書`, font: { name: F, size: 18 }, alignment: a({ vertical: 'top' }) });
-      Object.assign(s.getCell('A4'), { alignment: { horizontal: 'left', vertical: 'middle', wrapText: true }, font: { name: F, size: 14 }, value: { richText: [n('     本人係第'), u(org.brigade), n('大隊'), u(org.team), n('分隊  職稱'), u(x.title || '      '), n('姓名 ___________ ，因'), n(`${E.yOf(src)}年`), u(E.mOf(src)), n('月尚餘未報超勤時數共'), u(x.before), n('小時，因補休期限將屆，擬申請於本'), n(`(${y})年`), u(m), n('月申請換休共'), u(x.before), n('時 (如附日曆表)，懇請鈞長核准。')] } });
+      Object.assign(s.getCell('A4'), { alignment: { horizontal: 'left', vertical: 'middle', wrapText: true }, font: { name: F, size: 14 }, value: { richText: [n('     本人係第'), u(org.brigade), n('大隊'), u(org.team), n('分隊  職稱'), u(x.title || '      '), n('姓名 ___________ ，因'), n(`${E.yOf(src)}年`), u(E.mOf(src)), n('月尚餘未報超勤時數共'), big(x.before, true), n('小時，因補休期限將屆，擬申請於本'), n(`(${y})年`), u(m), n('月申請換休共'), big(x.before, true), n('時 (如附日曆表)，懇請鈞長核准。')] } });
       Object.assign(s.getCell('A9'), { value: `${y} 年 ${E.pad(m)} 月`, font: { name: F, size: 11 }, alignment: a() });
       for (let w = 0; w < 5; w++) for (let k = 0; k < 4; k++) for (let c = 1; c <= 8; c++) {
         const d = w * 7 + c - 1, o = x.ok.find((q) => q.day === d), z = x.no.find((q) => q.day === d), t = s.getCell(10 + w * 4 + k, c);
         t.value = c === 1 ? ['日期', '排班(勤/休)', '申請換休', '換休(准/駁)'][k] : d > last ? null : k === 0 ? d : !o && !z ? null : k === 1 ? '勤' : k === 2 ? (o || z).hours : o ? '准' : '駁';
-        t.font = { name: F, size: c > 1 && k ? 12 : 10, bold: k === 0 || (c === 1 && k === 3), color: c > 1 && k && o ? { argb: 'FFC00000' } : undefined };
+        t.font = { name: F, size: c > 1 && k ? (k === 2 ? 18 : 12) : 10, bold: k === 0 || (c === 1 && k === 3), color: c > 1 && k && o ? { argb: 'FFC00000' } : undefined };
         t.alignment = a({ wrapText: true }); t.border = { left: M, right: M, top: M, bottom: M };
       }
-      Object.assign(s.getCell('A30'), { value: `              因考量（本隊）需維持必要人力，申請換休日期准/駁於該日曆表所示，准予換休共(計___${x.used}___小時)；如確因業務需求調度人力支援，再依實際出勤紀錄覈實認定修正。`, font: { name: F, size: 12 }, alignment: { horizontal: 'left', vertical: 'top', wrapText: true } });
+      const sm = (q) => ({ font: { name: F, size: 12 }, text: q });
+      Object.assign(s.getCell('A30'), { value: { richText: [sm('              因考量（本隊）需維持必要人力，申請換休日期准/駁於該日曆表所示，准予換休共(計'), big(x.used, true), sm('小時)；如確因業務需求調度人力支援，再依實際出勤紀錄覈實認定修正。')] }, font: { name: F, size: 12 }, alignment: { horizontal: 'left', vertical: 'top', wrapText: true } });
       Object.assign(s.getCell('A34'), { value: '承辦人:____________________ 分隊主管:____________________ 大隊主管:____________________', font: { name: F, size: 12 }, alignment: { horizontal: 'left', vertical: 'middle' } });
       Object.assign(s.getCell('H36'), { value: x.name, font: { name: F, size: 7, color: { argb: 'FF7F7F7F' } }, alignment: { horizontal: 'right', vertical: 'bottom' } });
       s.pageSetup = { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 1, horizontalCentered: true, printArea: 'A$1:H$36', margins: { left: 0.7, right: 0.7, top: 1, bottom: 0.7, header: 0.3, footer: 0.3 } };
