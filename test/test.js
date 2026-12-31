@@ -1,0 +1,46 @@
+// node test/test.js   （全部使用虛構資料）
+const assert = require('assert');
+const E = require('../engine.js'), X = require('../excel.js'), ExcelJS = require('../vendor/exceljs.min.js');
+const L = (id, date, hours = 12, src) => ({ id, pid: 'a', date, hours, ...(src === undefined ? {} : { src }) });
+const p = E.parseInput;
+
+assert.deepStrictEqual(p('0511', 116), { date: '116-05-11', hours: 12 });
+assert.strictEqual(p('0511-02', 116).hours, 2);
+assert.strictEqual(p('0511-2', 116).hours, 2);
+assert.strictEqual(p('0511-19-22', 116).hours, 3);
+for (const bad of ['511', '0230', '0229', '1301', '0101-13', '0101-00', '0101/02', '', '0101-08-22']) assert(p(bad, 116).error, bad);
+assert(!p('0229', 117).error, '117 年是閏年');
+
+// 從最舊的先扣，跨月拆筆
+let r = E.allocate({ [E.ym(114, 1)]: 4, [E.ym(114, 2)]: 5, [E.ym(114, 3)]: 30 }, [L('x', '116-01-05')]);
+assert.deepStrictEqual(r.result.x.pieces.map((q) => q.hours), [4, 5, 3]);
+assert.strictEqual(r.bal[E.ym(114, 3)], 27);
+assert.strictEqual(E.pieceText(E.ym(114, 1), '116-01-05', 4), '(11401)0105-08-12');
+assert.strictEqual(E.pieceText(E.ym(114, 1), '116-01-05', 12), '(11401)0105');
+// 滿 24 個月的當月還能扣，下個月就不行；也不能預支之後的月份
+r = E.allocate({ [E.ym(114, 1)]: 24, [E.ym(116, 5)]: 24 }, [L('a', '116-01-31'), L('b', '116-02-01')]);
+assert.strictEqual(r.result.a.short, 0); assert.strictEqual(r.result.b.short, 12);
+// 依日期而不是輸入順序；舊檔指定月份的照原樣扣
+r = E.allocate({ [E.ym(115, 1)]: 12, [E.ym(115, 2)]: 24 }, [L('late', '116-03-01'), L('early', '116-02-01'), L('old', '115-12-01', 12, E.ym(115, 2))]);
+assert.strictEqual(r.result.early.pieces[0].src, E.ym(115, 1)); assert.strictEqual(r.result.late.pieces[0].src, E.ym(115, 2));
+assert.deepStrictEqual(E.summary({ [E.ym(113, 12)]: 3, [E.ym(114, 1)]: 5, [E.ym(115, 1)]: 7, [E.ym(116, 2)]: 9 }, E.ym(116, 1)), { usable: 12, expiring: 5, archived: 3 });
+assert.strictEqual(X.parsePiece('(11303)03/20', 115).date, '115-03-20');
+assert.strictEqual(X.parsePiece('(11201)622', 112).date, '112-06-22');
+
+(async () => {
+  const wb = new ExcelJS.Workbook(), s = wb.addWorksheet('換休管制表');
+  s.getRow(1).values = ['', 1, '調走']; s.getRow(2).values = ['姓名', '甲', '乙'];
+  s.getRow(3).values = ['114年1月剩餘時數', 20, 12]; s.getRow(4).values = ['114年1月剩餘換休時數', 99, 99];
+  s.getCell('A5').value = '範例';
+  s.getCell('A30').value = '115年度'; s.getCell('B30').value = '(11401)0105'; s.getCell('B31').value = '壞資料';
+  s.getCell('B32').value = { formula: '"(11401)0101"', result: '(11401)0101' };
+  const g = wb.addWorksheet('116登記'); g.getCell('B6').value = '0110-02';
+  const { data, warnings } = X.importWorkbook(wb);
+  assert.strictEqual(data.people[1].status, '調走'); assert.strictEqual(data.leaves.length, 2); assert.strictEqual(warnings.length, 1);
+  const a = data.people[0];
+  assert.strictEqual(E.allocate(a.grants, data.leaves.filter((l) => l.pid === a.id)).bal[E.ym(114, 1)], 6);
+  const out = new ExcelJS.Workbook(); await out.xlsx.load(await X.exportWorkbook(ExcelJS, data).xlsx.writeBuffer());
+  const all = []; out.worksheets[0].eachRow((q) => all.push(...q.values)); assert(all.includes('(11401)0110-08-10'));
+  assert.throws(() => X.importWorkbook(out), /還原備份/);
+  console.log('全部通過');
+})().catch((e) => { console.error(e); process.exit(1); });

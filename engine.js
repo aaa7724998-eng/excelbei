@@ -1,0 +1,67 @@
+// 換休時數計算。月份以「民國年*12+月-1」的整數表示。
+(function (root) {
+  'use strict';
+  const FULL = 12, WINDOW = 24;
+  const ym = (y, m) => y * 12 + m - 1;
+  const yOf = (i) => Math.floor(i / 12);
+  const mOf = (i) => (i % 12) + 1;
+  const pad = (n) => String(n).padStart(2, '0');
+  const label = (i) => `${yOf(i)}${pad(mOf(i))}`;
+  const validDate = (y, m, d) => m >= 1 && m <= 12 && d >= 1 && d <= new Date(y + 1911, m, 0).getDate();
+
+  // 0511、0511-02、0511-2、0511-08-12
+  function parseInput(text, year) {
+    const t = String(text).trim();
+    const x = /^(\d\d)(\d\d)(?:-(\d{1,2})(?:-(\d\d))?)?$/.exec(t);
+    if (!x) return { error: `「${t}」格式不對，請打 0511 或 0511-02` };
+    const m = +x[1], d = +x[2];
+    if (!validDate(year, m, d)) return { error: `「${t}」沒有這一天` };
+    const h = x[4] !== undefined ? +x[4] - +x[3] : x[3] !== undefined ? +x[3] : FULL;
+    if (h < 1 || h > FULL) return { error: `「${t}」時數要在 1～12 之間` };
+    return { date: `${year}-${pad(m)}-${pad(d)}`, hours: h };
+  }
+
+  const dateIdx = (date) => { const [y, m] = date.split('-'); return ym(+y, +m); };
+  const pieceText = (src, date, h) =>
+    `(${label(src)})${date.slice(-5).replace('-', '')}${h === FULL ? '' : `-08-${pad(8 + h)}`}`;
+
+  /* grants: {月份索引: 時數}
+     leaves: [{id, date:'116-05-11', hours, src?}]  有 src 的是舊檔已指定月份的紀錄，照原樣扣。
+     其他依日期先後，從休假當月往前 24 個月內最舊的月份先扣。 */
+  function allocate(grants, leaves) {
+    const bal = {}, result = {};
+    for (const k in grants) bal[k] = +grants[k] || 0;
+    for (const l of leaves) if (l.src !== undefined) {
+      if (bal[l.src] !== undefined) bal[l.src] -= l.hours;
+      result[l.id] = { pieces: [{ src: l.src, hours: l.hours }], short: 0 };
+    }
+    leaves.map((l, i) => [l, i]).filter(([l]) => l.src === undefined)
+      .sort((a, b) => a[0].date < b[0].date ? -1 : a[0].date > b[0].date ? 1 : a[1] - b[1])
+      .forEach(([l]) => {
+        const end = dateIdx(l.date), pieces = [];
+        let need = l.hours;
+        for (let s = end - WINDOW; s <= end && need > 0; s++) {
+          if (!(bal[s] > 0)) continue;
+          const h = Math.min(need, bal[s]);
+          bal[s] -= h; need -= h; pieces.push({ src: s, hours: h });
+        }
+        result[l.id] = { pieces, short: need };
+      });
+    return { bal, result };
+  }
+
+  // 某月當下：可用、當月底到期、已封存
+  function summary(bal, now) {
+    let usable = 0, expiring = 0, archived = 0;
+    for (const k in bal) {
+      const i = +k, v = bal[k];
+      if (i > now) continue;
+      if (i < now - WINDOW) archived += Math.max(0, v);
+      else { usable += v; if (i === now - WINDOW) expiring += Math.max(0, v); }
+    }
+    return { usable, expiring, archived };
+  }
+
+  const api = { FULL, WINDOW, ym, yOf, mOf, pad, label, parseInput, dateIdx, pieceText, allocate, summary, validDate };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
+})(typeof self !== 'undefined' ? self : this);

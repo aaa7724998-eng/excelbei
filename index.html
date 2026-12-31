@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<!-- connect-src 'none'：瀏覽器禁止本頁把任何資料傳出去 -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>換休登記</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>換休登記</h1>
+  <div class="year"><button id="yPrev" aria-label="前一年">‹</button><output id="year"></output><button id="yNext" aria-label="後一年">›</button></div>
+  <nav id="tabs" role="tablist"></nav>
+  <div class="files">
+    <span id="saved" role="status"></span>
+    <button id="bImport">匯入 Excel</button>
+    <button id="bExport">匯出 Excel</button>
+    <button id="bBackup" class="main">下載備份</button>
+    <button id="bRestore">還原備份</button>
+  </div>
+  <input type="file" id="fExcel" accept=".xlsx" hidden><input type="file" id="fJson" accept=".json" hidden>
+</header>
+<main id="view"></main>
+<dialog id="dlg"><p id="dlgText"></p><div class="row"><button id="dlgNo">取消</button><button id="dlgYes" class="main">確定</button></div></dialog>
+<noscript>這個網頁需要開啟 JavaScript。</noscript>
+<script src="engine.js"></script>
+<script src="excel.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
