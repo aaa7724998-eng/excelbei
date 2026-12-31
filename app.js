@@ -67,14 +67,29 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
   const byDate = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
   // 看的年份是今年就以本月為準，看過去年份以該年 12 月、未來年份以 1 月為準
   const refMonth = () => (year === today.y ? NOW : year < today.y ? E.ym(year, 12) : E.ym(year, 1));
-  const head = (first, extra) => h('thead', {}, h('tr', {}, h('th', {}, first), db.people.map((p) => h('th', { className: p.status ? 'gone' : '' }, title(p))), extra));
+  const head = (first, extra) => h('thead', {}, h('tr', {}, h('th', {}, first), shown().map((p) => h('th', { className: p.status ? 'gone' : '' }, title(p))), extra));
+  // 手機一次看一個人（可切回全部）；電腦永遠顯示全部
+  const phone = window.matchMedia('(max-width:760px)');
+  let showAll = false;
+  const current = () => db.people.find((x) => x.id === who) || db.people.find((x) => !x.status) || db.people[0];
+  const shown = () => (phone.matches && !showAll ? [current()] : db.people);
+  function picker(withAll) {
+    if (!phone.matches) return null;
+    const p = current(), ref = refMonth();
+    return h('div', { className: 'picker' }, h('select', { 'aria-label': '選擇人員', onchange: (e) => {
+      if (e.target.value === '*') showAll = true; else { showAll = false; who = e.target.value; }
+      draft = ''; regMsg = []; notice = []; render();
+    } }, withAll ? h('option', { value: '*', selected: showAll }, '全部人員') : null,
+    db.people.map((q) => h('option', { value: q.id, selected: !(withAll && showAll) && q === p }, `${title(q)}　可用 ${E.summary(calc(q).bal, ref).usable}`))));
+  }
   const scroll = (...t) => h('div', { className: 'scroll' }, h('table', {}, ...t));
 
+  const cards = (...t) => { const x = scroll(...t); x.classList.add('cards'); return x; };
+
   // ---- 登記
-  let draft = '', regMsg = [];
+  let draft = '', regMsg = [], hrs = '';
   function viewReg() {
-    let p = db.people.find((x) => x.id === who);
-    if (!p) { p = db.people.find((x) => !x.status) || db.people[0]; who = p.id; }
+    const p = current(); who = p.id;
     const ref = refMonth();
     const list = h('ul', { className: 'people' }, db.people.map((q) => h('li', {}, h('button', {
       className: q.status ? 'gone' : '', 'aria-current': String(q.id === who),
@@ -83,19 +98,19 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
 
     const c = calc(p), s = E.summary(c.bal, ref);
     const stat = (n, t, hot) => h('div', { className: hot ? 'hot' : '' }, h('b', {}, String(n)), h('span', {}, t));
-    const inp = h('input', { id: 'entry', value: draft, autocomplete: 'off', placeholder: '0511 或 0511-02', 'aria-label': '休假日期', disabled: !!p.status, oninput: (e) => { draft = e.target.value; } });
+    const inp = h('input', { id: 'entry', value: draft, autocomplete: 'off', inputMode: phone.matches ? 'numeric' : 'text', placeholder: phone.matches ? '日期 0511' : '0511 或 0511-02', 'aria-label': '休假日期', disabled: !!p.status, oninput: (e) => { draft = e.target.value; } });
     const submit = (e) => {
       e.preventDefault();
       const items = draft.split(/[\s,，、]+/).filter(Boolean); if (!items.length) return;
       const bad = [], rest = [], added = []; regMsg = [];
       items.forEach((t) => {
-        const x = E.parseInput(t, year);
+        const x = E.parseInput(hrs && /^\d{4}$/.test(t) ? `${t}-${hrs}` : t, year);
         if (x.error) { bad.push(x.error); rest.push(t); return; }
         const day = mine(p).filter((l) => l.date === x.date).reduce((a, l) => a + l.hours, 0);
         if (day + x.hours > 12) { bad.push(`${t.slice(0, 4)} 已登記 ${day} 小時，再加 ${x.hours} 小時會超過 12 小時`); rest.push(t); return; }
         const l = { id: uid('l'), pid: p.id, date: x.date, hours: x.hours }; db.leaves.push(l); added.push(l);
       });
-      regMsg = bad; draft = rest.join(' ');
+      regMsg = bad; draft = rest.join(' '); if (!bad.length) hrs = '';
       if (added.length) change(); else render();
       focusEntry();
     };
@@ -109,21 +124,24 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
           if (await ask(`刪除 ${title(p)} ${l.date.slice(4).replace('-', '/')} 的 ${l.hours} 小時？`, '刪除')) { db.leaves = db.leaves.filter((x) => x.id !== l.id); regMsg = []; change(); }
         } }, '刪除')));
     });
-    return h('div', { className: 'reg' }, list, h('section', { className: 'card list' },
+    // 手機數字鍵盤沒有「-」，時數改用選的
+    const hoursSel = phone.matches ? h('select', { 'aria-label': '時數', disabled: !!p.status, onchange: (e) => { hrs = e.target.value; } },
+      h('option', { value: '' }, '整天'), Array.from({ length: 11 }, (_, i) => h('option', { value: String(i + 1), selected: hrs === String(i + 1) }, `${i + 1} 小時`))) : null;
+    return h('div', { className: 'reg' }, phone.matches ? picker(false) : list, h('section', { className: 'card list' },
       h('h2', {}, `${title(p)}　${year} 年`),
       h('div', { className: 'stats' }, stat(s.usable, `可用時數（${E.yOf(ref)}年${E.mOf(ref)}月）`), stat(s.expiring, '這個月底到期', s.expiring > 0), stat(rows.reduce((a, l) => a + l.hours, 0), '本年已休時數'), stat(s.archived, '已封存')),
-      h('form', { className: 'entry', onsubmit: submit }, inp, h('button', { className: 'main', disabled: !!p.status }, '登記')),
-      h('p', { className: 'hint' }, p.status ? `已標示「${p.status}」，不能再登記。要恢復請到「人員」。` : `整天打 0511，只扣 2 小時打 0511-02。可一次打好幾天，用空格隔開。扣哪個月會自動算。`),
+      h('form', { className: 'entry', onsubmit: submit }, inp, hoursSel, h('button', { className: 'main', disabled: !!p.status }, '登記')),
+      h('p', { className: 'hint' }, p.status ? `已標示「${p.status}」，不能再登記。要恢復請到「人員」。` : (phone.matches ? '打 4 碼日期，再選時數。扣哪個月會自動算。' : '整天打 0511，只扣 2 小時打 0511-02。可一次打好幾天，用空格隔開。扣哪個月會自動算。')),
       regMsg.length ? h('div', { className: 'msg', role: 'alert' }, regMsg.join('\n')) : null,
       shortN ? h('div', { className: 'msg' }, `有 ${shortN} 筆時數不足`) : null,
       rows.length ? h('table', {}, h('thead', {}, h('tr', {}, ['日期', '時數', '扣哪個月', ''].map((x) => h('th', {}, x)))), h('tbody', {}, body))
         : h('p', {}, `${year} 年還沒有登記。`)));
   }
-  function focusEntry() { const e = $('entry'); if (e) e.focus(); }
+  function focusEntry() { const e = $('entry'); if (e && !phone.matches) e.focus(); } // 手機不自動跳鍵盤
 
   // ---- 扣時數表（跟原本 Excel 一樣一人一欄）
   function viewTable() {
-    const cols = db.people.map((p) => {
+    const cols = shown().map((p) => {
       const c = calc(p);
       return mine(p).filter((l) => +l.date.slice(0, 3) === year).sort(byDate).flatMap((l) => {
         const r = c.result[l.id], o = r.pieces.map((q) => [E.pieceText(q.src, l.date, q.hours), 0]);
@@ -132,13 +150,13 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
       });
     });
     const n = Math.max(1, ...cols.map((c) => c.length));
-    return h('div', {}, h('div', { className: 'bar' }, h('h2', {}, `${year} 年度扣時數`)),
+    return h('div', {}, h('div', { className: 'bar' }, h('h2', {}, `${year} 年度扣時數`), picker(true)),
       scroll(head('筆'), h('tbody', {}, Array.from({ length: n }, (_, i) => h('tr', {}, h('th', {}, String(i + 1)), cols.map((c) => h('td', { className: c[i] ? (c[i][1] ? 'short' : 'auto') : '' }, c[i] ? c[i][0] : '')))))));
   }
 
   // ---- 剩餘時數
   function viewBal() {
-    const cs = db.people.map(calc), ref = refMonth(), rows = [];
+    const cs = shown().map(calc), ref = refMonth(), rows = [];
     for (let y = year - 2; y <= year; y++) {
       for (let m = 1; m <= 12; m++) {
         const k = E.ym(y, m), old = k < ref - E.WINDOW;
@@ -149,19 +167,20 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
       rows.push(h('tr', {}, h('th', {}, `${y}年合計`), cs.map((c) => { let s = 0; for (let m = 1; m <= 12; m++) s += c.bal[E.ym(y, m)] || 0; return h('td', { className: 'sum' }, String(s)); })));
     }
     const sum = (t, f) => h('tr', {}, h('th', {}, t), cs.map((c) => h('td', { className: 'sum' }, String(f(E.summary(c.bal, ref))))));
-    return h('div', {}, h('div', { className: 'bar' }, h('h2', {}, '剩餘換休時數'), h('p', { className: 'hint' }, `以 ${E.yOf(ref)} 年 ${E.mOf(ref)} 月為準，滿兩年的當月月底到期。`)),
+    return h('div', {}, h('div', { className: 'bar' }, h('h2', {}, '剩餘換休時數'), h('p', { className: 'hint' }, `以 ${E.yOf(ref)} 年 ${E.mOf(ref)} 月為準，滿兩年的當月月底到期。`), picker(true)),
       scroll(head('月份'), h('tbody', {}, sum('可用時數', (s) => s.usable), sum('這個月底到期', (s) => s.expiring), rows)));
   }
 
   // ---- 每月時數
   function viewGrant() {
+    const ps = shown();
     const set = (p, k, t) => {
       t = String(t).trim();
       if (t === '') { delete p.grants[k]; return true; }
       if (!/^\d{1,3}$/.test(t)) return false;
       p.grants[k] = +t; return true;
     };
-    const rows = Array.from({ length: 12 }, (_, m) => h('tr', {}, h('th', {}, `${year}年${m + 1}月`), db.people.map((p, c) => {
+    const rows = Array.from({ length: 12 }, (_, m) => h('tr', {}, h('th', {}, `${year}年${m + 1}月`), ps.map((p, c) => {
       const k = E.ym(year, m + 1);
       return h('td', { className: 'in' }, h('input', {
         value: p.grants[k] === undefined ? '' : String(p.grants[k]), inputMode: 'numeric', id: `g${m}_${c}`, 'aria-label': `${p.name} ${year}年${m + 1}月`,
@@ -174,12 +193,12 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
           const g = e.clipboardData.getData('text').replace(/\r?\n$/, '').split(/\r?\n/).map((r) => r.split('\t'));
           if (g.length === 1 && g[0].length === 1) return;
           e.preventDefault(); let bad = 0;
-          g.forEach((r, i) => r.forEach((t, j) => { const q = db.people[c + j]; if (q && m + i < 12 && !set(q, E.ym(year, m + 1 + i), t)) bad++; }));
+          g.forEach((r, i) => r.forEach((t, j) => { const q = ps[c + j]; if (q && m + i < 12 && !set(q, E.ym(year, m + 1 + i), t)) bad++; }));
           notice = bad ? [`有 ${bad} 格不是 0～999 的整數，沒有貼上`] : []; change();
         },
       }));
     })));
-    return h('div', {}, h('div', { className: 'bar' }, h('h2', {}, `${year} 年每月可換休時數`), h('p', { className: 'hint' }, '填法跟 Excel 上方那張表一樣，可以直接從 Excel 複製整塊貼上。')), scroll(head('月份'), h('tbody', {}, rows)));
+    return h('div', {}, h('div', { className: 'bar' }, h('h2', {}, `${year} 年每月可換休時數`), h('p', { className: 'hint' }, phone.matches ? '填好會自動存。' : '填法跟 Excel 上方那張表一樣，可以直接從 Excel 複製整塊貼上。'), picker(true)), scroll(head('月份'), h('tbody', {}, rows)));
   }
 
   // ---- 人員
@@ -192,9 +211,9 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
     };
     const move = (i, d) => { const a = db.people; [a[i], a[i + d]] = [a[i + d], a[i]]; change(); };
     const rows = db.people.map((p, i) => h('tr', { className: p.status ? 'gone' : '' }, h('td', {}, String(i + 1)),
-      h('td', {}, h('input', { className: 'txt', value: p.name, 'aria-label': '姓名', onchange: (e) => { const v = e.target.value.trim(); if (v) p.name = v; change(); } })),
-      h('td', {}, h('input', { className: 'txt', value: p.status, placeholder: '例如：調走', 'aria-label': `${p.name} 狀態`, onchange: (e) => { p.status = e.target.value.trim(); change(); } })),
-      h('td', {}, String(E.summary(calc(p).bal, refMonth()).usable)),
+      h('td', { 'data-label': '姓名' }, h('input', { className: 'txt', value: p.name, 'aria-label': '姓名', onchange: (e) => { const v = e.target.value.trim(); if (v) p.name = v; change(); } })),
+      h('td', { 'data-label': '狀態' }, h('input', { className: 'txt', value: p.status, placeholder: '例如：調走', 'aria-label': `${p.name} 狀態`, onchange: (e) => { p.status = e.target.value.trim(); change(); } })),
+      h('td', { 'data-label': '可用時數' }, String(E.summary(calc(p).bal, refMonth()).usable)),
       h('td', {}, h('button', { className: 'small', disabled: i === 0, 'aria-label': `${p.name} 往前`, onclick: () => move(i, -1) }, '↑'), ' ', h('button', { className: 'small', disabled: i === db.people.length - 1, 'aria-label': `${p.name} 往後`, onclick: () => move(i, 1) }, '↓')),
       h('td', {}, h('button', { className: 'small del', onclick: async () => {
         if (await ask(`把「${p.name}」整個清掉？\n${mine(p).length} 筆登記和所有時數都會刪除，不能復原。建議先下載備份。`, '清掉')) {
@@ -203,7 +222,7 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
       } }, '清掉'))));
     return h('div', {}, h('form', { className: 'bar', onsubmit: add }, h('h2', {}, '人員'), name, h('button', { className: 'main' }, '新增')),
       h('p', { className: 'hint' }, '有人調走時在「狀態」打字就好，紀錄會保留、不能再登記。確定不需要紀錄了才按「清掉」。人數沒有上限。'),
-      scroll(h('thead', {}, h('tr', {}, ['', '姓名', '狀態', '可用時數', '順序', ''].map((x) => h('th', {}, x)))), h('tbody', {}, rows)));
+      cards(h('thead', {}, h('tr', {}, ['', '姓名', '狀態', '可用時數', '順序', ''].map((x) => h('th', {}, x)))), h('tbody', {}, rows)));
   }
 
   // ---- 待確認：匯入時看不懂的格子
@@ -222,16 +241,16 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
           + (isPiece && x.src < NOW - E.WINDOW ? '那個月已超過兩年，不影響現在的可用時數。' : '')];
         change();
       };
-      return h('tr', {}, h('td', {}, title(p)), h('td', {}, `${i.sheet} ${i.cell}`), h('td', {}, `${i.year} 年`), h('td', { className: 'short' }, i.raw), h('td', {}, i.why),
-        h('td', {}, `${i.prev || '（空白）'}`, h('br'), `${i.next || '（空白）'}`),
-        h('td', {}, h('input', { className: 'txt wide', value: val, 'aria-label': `${p.name} 修正成`, oninput: (e) => { fixes[i.id] = e.target.value; }, onkeydown: (e) => { if (e.key === 'Enter') save(); } }),
+      return h('tr', {}, h('td', {}, title(p)), h('td', { 'data-label': '位置' }, `${i.sheet} ${i.cell}`), h('td', { 'data-label': '休假年度' }, `${i.year} 年`), h('td', { className: 'short', 'data-label': '原本內容' }, i.raw), h('td', { 'data-label': '問題' }, i.why),
+        h('td', { 'data-label': '前／後一筆' }, `${i.prev || '（空白）'}`, h('br'), `${i.next || '（空白）'}`),
+        h('td', { 'data-label': '修正成' }, h('input', { className: 'txt wide', value: val, 'aria-label': `${p.name} 修正成`, oninput: (e) => { fixes[i.id] = e.target.value; }, onkeydown: (e) => { if (e.key === 'Enter') save(); } }),
           i.guess ? h('div', { className: 'hint tight' }, '依前後筆推測，請確認') : null, fixErr[i.id] ? h('div', { className: 'short' }, fixErr[i.id]) : null),
         h('td', {}, h('button', { className: 'small main', onclick: save }, '加入'), ' ', h('button', { className: 'small', onclick: async () => {
           if (await ask(`略過 ${p.name} 的「${i.raw}」？這筆不會算進時數。`, '略過')) { close(); notice = []; change(); }
         } }, '略過')));
     });
     return h('div', {}, h('div', { className: 'bar' }, h('h2', {}, '待確認'), h('p', { className: 'hint' }, '這些格子匯入時看不懂，還沒有算進時數。改好按「加入」；不需要的按「略過」。')),
-      scroll(h('thead', {}, h('tr', {}, ['姓名', '位置', '休假年度', '原本內容', '問題', '前一筆／後一筆', '修正成', ''].map((x) => h('th', {}, x)))), h('tbody', {}, rows)));
+      cards(h('thead', {}, h('tr', {}, ['姓名', '位置', '休假年度', '原本內容', '問題', '前一筆／後一筆', '修正成', ''].map((x) => h('th', {}, x)))), h('tbody', {}, rows)));
   }
 
   function viewEmpty() {
@@ -239,7 +258,7 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
       h('li', {}, h('button', { className: 'main', onclick: () => $('fExcel').click() }, '匯入 Excel'), '　把現在用的換休 Excel 讀進來'),
       h('li', {}, h('button', { onclick: () => $('fJson').click() }, '還原備份'), '　已經用過，換電腦或換瀏覽器時'),
       h('li', {}, h('button', { onclick: () => { db.people.push({ id: uid('p'), name: '新人員', status: '', grants: {} }); tab = 'people'; change(); } }, '從空白開始'))),
-    h('p', { className: 'hint' }, '姓名和時數只存在這台電腦的這個瀏覽器，不會上傳。清除瀏覽器資料就會不見，請記得下載備份。請不要用無痕視窗，關掉視窗資料就會消失。'));
+    h('p', { className: 'hint' }, '姓名和時數只存在這台裝置的這個瀏覽器，不會上傳。清除瀏覽器資料就會不見，請記得下載備份。請不要用無痕視窗，關掉視窗資料就會消失。'));
   }
 
   function status() {
@@ -250,10 +269,12 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
     else s.textContent = lastBackup ? `已備份（${lastBackup}）` : '';
   }
   function render() {
-    ['bExport', 'bBackup', 'bClose'].forEach((b) => { $(b).hidden = !db.people.length; });
+    document.body.classList.toggle('blank', !db.people.length);
+    ['bMenu', 'bExport', 'bBackup', 'bClose'].forEach((b) => { $(b).hidden = !db.people.length; });
     $('year').textContent = `${year} 年`;
     if (tab === 'issues' && !db.issues.length) tab = 'reg';
-    $('tabs').replaceChildren(...TABS.concat(db.issues.length ? [['issues', `待確認 (${db.issues.length})`]] : []).map(([k, t]) => h('button', { role: 'tab', 'aria-selected': String(k === tab), onclick: () => { tab = k; notice = []; regMsg = []; render(); } }, t)));
+    $('tabs').replaceChildren(...TABS.concat(db.issues.length ? [['issues', `待確認 (${db.issues.length})`]] : []).map(([k, t]) => h('button', { role: 'tab', 'aria-selected': String(k === tab), onclick: () => { tab = k; notice = []; regMsg = []; render(); window.scrollTo(0, 0); }, 'aria-label': t },
+      phone.matches ? { table: '扣時數', bal: '剩餘', grant: '每月' }[k] || t : t)));
     const old = document.querySelector('.scroll,.people'), pos = old && [old.scrollLeft, old.scrollTop];
     const v = db.people.length ? { reg: viewReg, table: viewTable, bal: viewBal, grant: viewGrant, people: viewPeople, issues: viewIssues }[tab]() : viewEmpty();
     $('view').replaceChildren(...(notice.length ? [h('div', { className: 'msg warn', role: 'status' }, notice.join('\n'))] : []), v);
@@ -270,6 +291,10 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
   const fail = (e) => { notice = [e.message]; render(); };
   const replaceOk = () => (db.people.length ? ask('會取代目前網頁裡的全部資料。\n如果還需要，請先按取消並下載備份。', '取代') : Promise.resolve(true));
 
+  const menu = (open) => { $('files').classList.toggle('open', open); $('bMenu').setAttribute('aria-expanded', String(open)); };
+  $('bMenu').onclick = () => menu(!$('files').classList.contains('open'));
+  $('files').addEventListener('click', (e) => { if (e.target.tagName === 'BUTTON') menu(false); });
+  phone.addEventListener('change', () => { menu(false); render(); });
   $('yPrev').onclick = () => { year--; regMsg = []; render(); };
   $('yNext').onclick = () => { year++; regMsg = []; render(); };
   $('bClose').onclick = async () => {
