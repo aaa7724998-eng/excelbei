@@ -28,7 +28,7 @@
   const run = (t, o = {}) => `<w:r><w:rPr>${o.b ? '<w:b/>' : ''}${o.color ? `<w:color w:val="${o.color}"/>` : ''}<w:sz w:val="${(o.size || 14) * 2}"/><w:szCs w:val="${(o.size || 14) * 2}"/>${o.u ? '<w:u w:val="single"/>' : ''}</w:rPr><w:t xml:space="preserve">${esc(t)}</w:t></w:r>`;
   const para = (runs, o = {}) => `<w:p><w:pPr>${o.page ? '<w:pageBreakBefore/>' : ''}<w:spacing w:before="${(o.before || 0) * 20}" w:after="${(o.after || 0) * 20}"${o.line ? ` w:line="${o.line * 20}" w:lineRule="exact"` : ''}/>${o.indent ? `<w:ind w:firstLine="${o.indent * 20}"/>` : ''}<w:jc w:val="${o.align || 'left'}"/></w:pPr>${runs}</w:p>`;
 
-  /* 一人一頁。只寫單字「勤」「准」「駁」，姓名、簽章留白，右下角小字註明是誰的 */
+  /* 一人一頁。只寫單字「勤」「准」「駁」，姓名、簽章留白，右上角註明是誰的 */
   function exportForms(rows, y, m, org) {
     const src = E.ym(y, m) - E.WINDOW, last = new Date(y + 1911, m, 0).getDate(), W = [1400, ...Array(7).fill(1214)];
     const cell = (c, t, o) => `<w:tc><w:tcPr><w:tcW w:w="${W[c]}" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr>${para(t === '' ? '' : run(t, o), { align: 'center' })}</w:tc>`;
@@ -44,14 +44,14 @@
         }
         grid += '</w:tr>';
       }
-      return para(run(`${org.bureau}未報超勤時數換補休申請書`, { size: 20 }), { align: 'center', page: i > 0, after: 10 })
+      return para(run(x.name, { size: 12, color: '595959' }), { align: 'right', page: i > 0 })
+        + para(run(`${org.bureau}未報超勤時數換補休申請書`, { size: 20 }), { align: 'center', after: 10 })
         + para(run('本人係第') + u(org.brigade) + run('大隊') + u(org.team) + run('分隊　職稱') + big(x.title || '　　　') + run('　姓名' + '_'.repeat(20)) + run(`，因${E.yOf(src)}年`) + u(E.mOf(src)) + run('月尚餘未報超勤時數共') + big(x.before)
           + run(`小時，因補休期限將屆，擬申請於本(${y})年`) + u(m) + run('月申請換休共') + big(x.before) + run('時 (如附日曆表)，懇請鈞長核准。'), { line: 28, indent: 28 })
         + para(run(`${y} 年 ${E.pad(m)} 月`, { size: 12 }), { align: 'center', before: 4, after: 2 })
         + `<w:tbl><w:tblPr><w:tblW w:w="${W.reduce((a, b) => a + b)}" w:type="dxa"/><w:jc w:val="center"/><w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map((b) => `<w:${b} w:val="single" w:sz="8" w:space="0" w:color="000000"/>`).join('')}</w:tblBorders><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid>${W.map((w) => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>${grid}</w:tbl>`
         + para(run('因考量（本隊）需維持必要人力，申請換休日期准/駁於該日曆表所示，准予換休共(計') + big(x.used) + run('小時)；如確因業務需求調度人力支援，再依實際出勤紀錄覈實認定修正。'), { line: 24, indent: 28, before: 4 })
-        + para(['承辦人:', '分隊主管:', '大隊主管:'].map((t) => run(t + '_'.repeat(18), { size: 12 })).join(run('　', { size: 12 })), { before: 28 })
-        + para(run(x.name, { size: 7, color: '7F7F7F' }), { align: 'right', before: 6 });
+        + para(['承辦人:', '分隊主管:', '大隊主管:'].map((t) => run(t + '_'.repeat(18), { size: 12 })).join(run('　', { size: 12 })), { before: 28 });
     };
     const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"', X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n', F = '新細明體';
     return zip([
