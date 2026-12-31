@@ -426,13 +426,14 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
     const all = db.people.map((p) => ({ p, name: p.name, title: p.title || '隊員', noDuty: !(duty && duty.by[p.id]), ...E.seal(p.grants, mine(p), sealAt, duty && duty.by[p.id]) }));
     const rows = all.filter((x) => x.rest > 0), key = (x) => sealAt + x.p.id, pick = rows.filter((x) => !sealOff.has(key(x))), short = pick.filter((x) => x.lack);
     const ks = [...new Set([NOW + 1, NOW, NOW - 1, NOW - 2, sealAt, ...Object.keys(db.duty || {}).map(Number)])].sort((a, b) => b - a);
-    const save = async (make, name) => { try { download(new Blob([await make(await excelJS(), pick, y, m, org).xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), name); } catch (e) { fail(e); } };
+    const forms = () => { try { download(new Blob([window.Word.exportForms(pick, y, m, org)], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }), `${tag}申請書.docx`); } catch (e) { fail(e); } };
+    const summary = async () => { try { download(new Blob([await window.Excel.exportSummary(await excelJS(), pick, y, m, org).xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `${tag}彙整表.xlsx`); } catch (e) { fail(e); } };
     const tag = `${E.yOf(src)}年${E.mOf(src)}月封存`, days = (a) => a.map((q) => `${m}/${q.day}${q.hours < 12 ? `(${q.hours})` : ''}`).join('、');
     const orgIn = (k, t) => h('label', {}, `${t} `, h('input', { className: 'txt', value: org[k] || '', onchange: (e) => { db.org = { ...org, [k]: e.target.value.trim() }; store(); render(); } }));
     return h('div', {}, h('div', { className: 'bar' }, h('h2', {}, '封存申請'),
       h('label', {}, '辦理月份 ', h('select', { onchange: (e) => { sealAt = +e.target.value; render(); } }, ks.map((k) => h('option', { value: String(k), selected: k === sealAt }, `${E.yOf(k)}年${E.mOf(k)}月`)))),
-      h('button', { className: 'main', disabled: !pick.length || !orgOk || short.length > 0, onclick: () => save(window.Excel.exportForms, `${tag}申請書.xlsx`) }, `匯出申請書（${pick.length} 人）`),
-      h('button', { className: 'main', disabled: !pick.length || !orgOk, onclick: () => save(window.Excel.exportSummary, `${tag}彙整表.xlsx`) }, '匯出彙整表')),
+      h('button', { className: 'main', disabled: !pick.length || !orgOk || short.length > 0, onclick: forms }, `匯出申請書（${pick.length} 人）`),
+      h('button', { className: 'main', disabled: !pick.length || !orgOk, onclick: summary }, '匯出彙整表')),
     h('p', { className: 'hint' }, `${sm}的時數到 ${y} 年 ${m} 月底滿兩年。准＝這個月換休扣掉的；駁＝沒休完、要封存的，自動排在上班日，不會排到有換休的日子。全部休完的 ${all.filter((x) => x.before > 0 && !x.rest).length} 人不用填。`),
     !duty ? h('div', { className: 'msg' }, h('b', {}, `還沒有 ${y} 年 ${m} 月的上班日`), h('div', {}, '請先匯入那個月的勤務預定表，並登記上面的換休，才能排駁的日期。'), h('button', { className: 'small', onclick: () => $('fRoster').click() }, '匯入預定表')) : h('p', { className: 'hint' }, `上班日來自${duty.from}。`),
     duty && short.length ? h('div', { className: 'msg' }, `${short.map((x) => `${x.name}${x.noDuty ? '沒有上班日資料' : `上班日不夠，還差 ${x.lack} 小時沒地方排`}`).join('\n')}\n請取消勾選，或確認預定表後再匯出申請書。`) : null,

@@ -82,5 +82,8 @@ assert.strictEqual(X.parsePiece('(11201)622', 112).date, '112-06-22');
   // Excel 對元素順序很嚴格：outlinePr 要在 pageSetUpPr 前面，否則開檔會跳修復
   const lib = require('fs').readFileSync(require.resolve('../vendor/exceljs.min.js'), 'utf8');
   assert(lib.indexOf('outlinePr.render(') < lib.indexOf('pageSetUpPr.render('));
+  // Word 申請書：是合法的 zip，內容有轉義，沒列姓名在簽名處
+  const dx = Buffer.from(require('../word.js').exportForms([{ name: '甲<&', title: '隊員', ...sl }], 116, 1, { bureau: '某局', brigade: '三', team: '某' })).toString('utf8');
+  assert(dx.startsWith('PK') && dx.includes('甲&lt;&amp;') && dx.includes('核准') && dx.split('甲&lt;').length === 2);
   console.log('全部通過');
 })().catch((e) => { console.error(e); process.exit(1); });
