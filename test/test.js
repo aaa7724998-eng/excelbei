@@ -59,5 +59,8 @@ assert.strictEqual(X.parsePiece('(11201)622', 112).date, '112-06-22');
     assert.strictEqual(back.data.leaves.filter((l) => l.src === undefined).length, keep.includes(116) ? 1 : 0, String(keep));
     assert.strictEqual(back.data.people[1].status, '調走');
   }
+  // Excel 對元素順序很嚴格：outlinePr 要在 pageSetUpPr 前面，否則開檔會跳修復
+  const lib = require('fs').readFileSync(require.resolve('../vendor/exceljs.min.js'), 'utf8');
+  assert(lib.indexOf('outlinePr.render(') < lib.indexOf('pageSetUpPr.render('));
   console.log('全部通過');
 })().catch((e) => { console.error(e); process.exit(1); });

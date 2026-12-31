@@ -169,6 +169,8 @@
       wipe(ws, r, ws.rowCount, 1, W); break;
     }
 
+    // 上次自動產生區塊的變紅規則也拿掉，否則每匯出一次就多一份
+    ws.conditionalFormattings = ws.conditionalFormattings.filter((f) => !f.rules.some((x) => (x.formulae || []).some((q) => String(q).includes('時數不足'))));
     // 在 at 之前插入 n 列，兩張表的公式、隱藏列、條件格式一起往下移
     function insert(at, n) {
       const SH = (r) => (r >= at ? r + n : r);
@@ -344,6 +346,7 @@
       else if (live) liveSheets(wb, x, { later: new Set(regs.filter((v) => v > y)), ws, ps, own, calc, cols, last: max, names, first, gEnd, gRow, N, off, paint: dye, HEAD, SUM, extra });
       else list(y, `${y}年登記：整天打 0511，只扣2小時打 0511-02。在這裡修改後，要匯入網頁才會重新計算扣哪個月。`, x.ent.map((ls, i) => ls.map(short).concat(extra[i])));
     });
+    wb.worksheets.forEach((s) => { let n = 1; s.conditionalFormattings.forEach((f) => f.rules.forEach((x) => { x.priority = n++; })); });
     return wb;
   }
 

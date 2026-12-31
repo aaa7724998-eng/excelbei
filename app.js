@@ -303,7 +303,7 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
   const script = (src) => new Promise((ok, no) => { document.head.append(h('script', { src, onload: ok, onerror: () => no(new Error('元件載入失敗，請重新整理')) })); });
   let excelReady;
   const excelJS = () => excelReady || (excelReady = new Promise((ok, no) => {
-    document.head.append(h('script', { src: 'vendor/exceljs.min.js', onload: () => ok(window.ExcelJS), onerror: () => { excelReady = null; no(new Error('Excel 元件載入失敗，請重新整理')); } }));
+    document.head.append(h('script', { src: 'vendor/exceljs.min.js?v=2', onload: () => ok(window.ExcelJS), onerror: () => { excelReady = null; no(new Error('Excel 元件載入失敗，請重新整理')); } }));
   }));
   const fail = (e) => { notice = [e.message]; render(); };
   const replaceOk = () => (db.people.length ? ask('會取代目前網頁裡的全部資料。\n如果還需要，請先按取消並下載備份。', '取代') : Promise.resolve(true));

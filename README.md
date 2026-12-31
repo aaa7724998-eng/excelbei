@@ -20,6 +20,6 @@ GitHub 倉庫 → Settings → Pages → Source 選 *Deploy from a branch* → �
 
 ## 開發
 
-`node test/test.js` 執行測試（使用虛構資料）。Excel 讀寫使用 [ExcelJS](https://github.com/exceljs/exceljs) 4.4.0（MIT，放在 `vendor/`，只把預設字型 Calibri 11 改成原檔的新細明體 12）。
+`node test/test.js` 執行測試（使用虛構資料）。Excel 讀寫使用 [ExcelJS](https://github.com/exceljs/exceljs) 4.4.0（MIT，放在 `vendor/`，改了兩處：預設字型 Calibri 11 → 原檔的新細明體 12；`sheetPr` 內 `outlinePr` 要寫在 `pageSetUpPr` 前面，順序反了 Excel 會跳修復）。
 
 改了 `style.css` 或任何 `.js` 後要執行 `node version.js`，更新 `index.html` 裡的版本碼，避免瀏覽器把新畫面配上舊程式。測試會檢查。
