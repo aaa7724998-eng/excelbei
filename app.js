@@ -34,6 +34,22 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
   }
   function change() { dirty++; store(); render(); }
 
+  // ---- 匯出用的底稿（匯入的原檔），檔案較大所以放 IndexedDB
+  const idb = (mode, fn) => new Promise((ok, no) => {
+    const q = indexedDB.open('huanxiu', 1);
+    q.onupgradeneeded = () => q.result.createObjectStore('kv');
+    q.onerror = () => no(q.error);
+    q.onsuccess = () => {
+      const d = q.result, t = d.transaction('kv', mode), r = fn(t.objectStore('kv'));
+      t.oncomplete = () => { d.close(); ok(r.result); }; t.onerror = t.onabort = () => { d.close(); no(t.error); };
+    };
+  });
+  const getTpl = () => idb('readonly', (s) => s.get('tpl')).catch(() => undefined);
+  const setTpl = (v) => idb('readwrite', (s) => (v ? s.put(v, 'tpl') : s.delete('tpl')))
+    .catch(() => { if (v) notice.push('瀏覽器存不下原檔，匯出時要重新選一次原檔當版面。'); });
+  const toB64 = (buf) => new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.readAsDataURL(new Blob([buf])); });
+  const fromB64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0)).buffer;
+
   // ---- 小工具
   function h(tag, props, ...kids) {
     const e = document.createElement(tag);
@@ -221,7 +237,7 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
         }
       } }, '清掉'))));
     return h('div', {}, h('form', { className: 'bar', onsubmit: add }, h('h2', {}, '人員'), name, h('button', { className: 'main' }, '新增')),
-      h('p', { className: 'hint' }, '有人調走時在「狀態」打字就好，紀錄會保留、不能再登記。確定不需要紀錄了才按「清掉」。人數沒有上限。'),
+      h('p', { className: 'hint' }, '有人調走時在「狀態」打字就好，紀錄會保留、不能再登記。確定不需要紀錄了才按「清掉」。匯出的 Excel 最多放 35 人。'),
       cards(h('thead', {}, h('tr', {}, ['', '姓名', '狀態', '可用時數', '順序', ''].map((x) => h('th', {}, x)))), h('tbody', {}, rows)));
   }
 
@@ -284,6 +300,7 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
     status();
   }
 
+  const script = (src) => new Promise((ok, no) => { document.head.append(h('script', { src, onload: ok, onerror: () => no(new Error('元件載入失敗，請重新整理')) })); });
   let excelReady;
   const excelJS = () => excelReady || (excelReady = new Promise((ok, no) => {
     document.head.append(h('script', { src: 'vendor/exceljs.min.js', onload: () => ok(window.ExcelJS), onerror: () => { excelReady = null; no(new Error('Excel 元件載入失敗，請重新整理')); } }));
@@ -302,17 +319,32 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
       ? await ask(`有 ${dirty} 次修改還沒備份。\n關閉後，這個瀏覽器裡的資料會清掉，沒有備份就找不回來。`, '先下載備份', '不備份，直接關閉')
       : await ask('關閉目前的檔案？\n這個瀏覽器裡的資料會清掉，之後可以用備份檔還原。', '關閉');
     if (!a) return;
-    if (dirty && a !== 'alt') { backup(); notice = ['備份已下載。確認檔案有存好，再按一次「關閉檔案」。']; render(); return; }
+    if (dirty && a !== 'alt') { await backup(); notice = ['備份已下載。確認檔案有存好，再按一次「關閉檔案」。']; render(); return; }
     try { localStorage.removeItem(KEY); } catch (e) { /* 無法存取時本來就沒有存檔 */ }
-    load(); tab = 'reg'; year = today.y; who = ''; draft = ''; regMsg = []; notice = ['已關閉。可以匯入新的檔案了。']; render();
+    setTpl(null); load(); tab = 'reg'; year = today.y; who = ''; draft = ''; regMsg = []; notice = ['已關閉。可以匯入新的檔案了。']; render();
   };
   $('bBackup').onclick = () => backup();
-  function backup() {
+  async function backup() {
     if (!db.people.length) return fail(new Error('還沒有資料可以備份'));
-    download(new Blob([JSON.stringify(db)], { type: 'application/json' }), `換休備份${stamp()}.json`);
+    const t = await getTpl();
+    download(new Blob([JSON.stringify(t ? { ...db, template: { name: t.name, data: await toB64(t.buffer) } } : db)], { type: 'application/json' }), `換休備份${stamp()}.json`);
     dirty = 0; lastBackup = `${today.m}/${t0.getDate()}`; store(); status();
   }
-  $('bExport').onclick = () => {
+  let tpl;
+  function showTpl() {
+    $('xTpl').replaceChildren(tpl ? `版面：照「${tpl.name}」` : '沒有原檔可以參照，會用內建的空白版面（格式相同，舊的手寫內容和 112 年剩餘時數不會有）。', ' ',
+      h('button', { className: 'small', onclick: () => $('fTpl').click() }, tpl ? '換一份' : '選擇原本的 Excel 當版面'));
+  }
+  $('fTpl').onchange = async (ev) => {
+    const f = ev.target.files[0]; ev.target.value = ''; if (!f) return;
+    try {
+      const J = await excelJS(), wb = new J.Workbook(), buffer = await f.arrayBuffer(); await wb.xlsx.load(buffer);
+      if (!window.Excel.usable(wb)) throw new Error('這份不是原本格式的換休 Excel');
+      tpl = { name: f.name, buffer }; await setTpl(tpl); showTpl();
+    } catch (e) { $('xTpl').prepend(h('span', { className: 'short' }, `${e.message}。`)); }
+  };
+  $('bExport').onclick = async () => {
+    tpl = await getTpl(); showTpl();
     const d = $('dlgX'), ys = window.Excel.regYears(db, today.y), memo = db.keepYears || (db.keepYears = {});
     const on = (x) => memo[x.year] ?? x.auto;
     $('xYears').replaceChildren(...ys.map((x) => h('label', {}, h('input', { type: 'checkbox', checked: on(x), onchange: (e) => { memo[x.year] = e.target.checked; store(); } }),
@@ -323,7 +355,9 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
     $('xYes').onclick = async () => {
       d.close();
       try {
-        const wb = window.Excel.exportWorkbook(await excelJS(), db, ys.filter(on).map((x) => x.year), $('xLive').checked);
+        const J = await excelJS();
+        if (!tpl && !window.HX_LAYOUT) await script('layout.js');
+        const wb = await window.Excel.exportWorkbook(J, tpl || { buffer: fromB64(window.HX_LAYOUT.data), nameRows: window.HX_LAYOUT.nameRows }, db, ys.filter(on).map((x) => x.year), $('xLive').checked);
         download(new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `換休管制表${stamp()}.xlsx`);
       } catch (e) { fail(e); }
     };
@@ -333,20 +367,22 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
     const f = ev.target.files[0]; ev.target.value = ''; if (!f) return;
     notice = ['讀取中，檔案大的話要等幾秒…']; render();
     try {
-      const J = await excelJS(), wb = new J.Workbook(); await wb.xlsx.load(await f.arrayBuffer());
+      const J = await excelJS(), wb = new J.Workbook(); const buffer = await f.arrayBuffer(); await wb.xlsx.load(buffer);
       const r = window.Excel.importWorkbook(wb); notice = [];
       if (!(await replaceOk())) return render();
       db = checkDb({ ...r.data, keepYears: db.keepYears }); who = '';
       notice = [`匯入完成：${db.people.length} 人、${db.leaves.length} 筆登記。`, ...(db.issues.length ? [`有 ${db.issues.length} 筆看不懂，列在下面，請確認。`] : []), ...r.warnings];
+      await setTpl(window.Excel.usable(wb) ? { name: f.name, buffer } : null);
       tab = db.issues.length ? 'issues' : 'reg'; change();
     } catch (e) { fail(new Error('匯入失敗：' + e.message)); }
   };
   $('fJson').onchange = async (ev) => {
     const f = ev.target.files[0]; ev.target.value = ''; if (!f) return;
     try {
-      const d = checkDb(JSON.parse(await f.text()));
+      const raw = JSON.parse(await f.text()), d = checkDb(raw);
       if (!(await replaceOk())) return;
-      db = d; who = ''; dirty = 0; lastBackup = ''; notice = [`還原完成：${db.people.length} 人、${db.leaves.length} 筆登記。`]; store(); render();
+      db = d; who = ''; dirty = 0; lastBackup = ''; notice = [`還原完成：${db.people.length} 人、${db.leaves.length} 筆登記。`];
+      await setTpl(raw.template ? { name: String(raw.template.name), buffer: fromB64(raw.template.data) } : null); store(); render();
     } catch (e) { fail(new Error('還原失敗：' + e.message)); }
   };
   // 同一瀏覽器開兩個分頁時，以最後存的為準

@@ -22,11 +22,12 @@
     <button id="bBackup" class="main">下載備份</button>
     <button id="bClose">關閉檔案</button>
   </div>
-  <input type="file" id="fExcel" accept=".xlsx" hidden><input type="file" id="fJson" accept=".json" hidden>
+  <input type="file" id="fExcel" accept=".xlsx" hidden><input type="file" id="fJson" accept=".json" hidden><input type="file" id="fTpl" accept=".xlsx" hidden>
 </header>
 <main id="view"><p>載入中… 如果一直停在這裡，請按 Ctrl + F5 重新整理。</p></main>
 <dialog id="dlg"><p id="dlgText"></p><div class="row"><button id="dlgNo">取消</button><button id="dlgAlt" hidden></button><button id="dlgYes" class="main">確定</button></div></dialog>
 <dialog id="dlgX"><h2>匯出 Excel</h2>
+<p id="xTpl"></p>
 <p>一定會有：換休管制表、換休</p>
 <p>要保留哪幾年的登記分頁？</p>
 <div id="xYears"></div>
@@ -35,7 +36,7 @@
 <div class="row"><button id="xNo">取消</button><button id="xYes" class="main">匯出</button></div></dialog>
 <noscript>這個網頁需要開啟 JavaScript。</noscript>
 <script src="engine.js?v=dcdee66e6d"></script>
-<script src="excel.js?v=1efbf8fd4c"></script>
-<script src="app.js?v=ff50db80a8"></script>
+<script src="excel.js?v=707dcf61dd"></script>
+<script src="app.js?v=a6985f4e25"></script>
 </body>
 </html>

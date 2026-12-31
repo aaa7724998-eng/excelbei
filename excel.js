@@ -3,7 +3,7 @@
   'use strict';
   const E = typeof module !== 'undefined' && module.exports ? require('./engine.js') : root.Engine;
   const MARK = '換休登記網頁匯出', OLD_MARK = '換休登記系統匯出（只供查看）';
-  const AUTO = '（自動產生）';
+  const AUTO = '（自動產生）', VIEW = '（只供查看）';
   const FIRST_YEAR = 113; // 112 年的剩餘是人工改過的數字，且早已超過兩年，不匯入
 
   const isFormula = (c) => !!(c.value && typeof c.value === 'object' && ('formula' in c.value || 'sharedFormula' in c.value));
@@ -105,7 +105,7 @@
     }
     for (const s of wb.worksheets) {
       const m = /^(\d{3})登記$/.exec(s.name);
-      if (!m) continue;
+      if (!m || text(s.getCell('A1')).includes(VIEW)) continue;
       for (const p of people) for (let r = 6; r <= s.rowCount; r++) {
         const t = text(s.getCell(r, p.col));
         if (!t) continue;
@@ -129,139 +129,226 @@
     return [...n.values()].sort((a, b) => a.year - b.year);
   }
   const colName = (n) => { let s = ''; for (; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s; return s; };
+  const short = (l) => mmdd(l) + (l.hours === E.FULL ? '' : `-${E.pad(l.hours)}`);
   const mmdd = (l) => l.date.slice(4).replace('-', '');
 
-  /* 版面和公式比照原本的檔案：
-     換休管制表 = 姓名／每月時數／剩餘換休時數（公式）／範例（登記區）
-     換休       = 從登記區拆出月份和時數，再按月加總（公式）
+  const isMade = (wb) => { const s = wb.getWorksheet('換休管制表'); return !!s && [MARK, OLD_MARK].includes(text(s.getCell('A1'))); };
+  // 能不能當匯出的底稿：要有原本的兩張工作表和登記區
+  const usable = (wb) => !!wb.getWorksheet('換休管制表') && !!wb.getWorksheet('換休') && !isMade(wb);
+
+  /* 以原檔為底稿匯出：沒有變動的格子、顏色、隱藏列、公式都保持原樣，只改有變動的內容並往下補新年度。
+     tpl        = { buffer, nameRows? }  nameRows 只有內建空白版面才需要
      keepYears  = 要保留哪幾年的「NNN登記」分頁
-     live       = 登記分頁放公式，在 Excel 裡打日期就會自動扣（以前已指定月份的年份不需要） */
-  function exportWorkbook(ExcelJS, data, keepYears, live) {
+     live       = 登記分頁放公式，在 Excel 裡打日期就會自動扣 */
+  async function exportWorkbook(ExcelJS, tpl, data, keepYears, live) {
     const wb = new ExcelJS.Workbook();
-    wb.calcProperties.fullCalcOnLoad = true;
-    const ws = wb.addWorksheet('換休管制表', { views: [{ state: 'frozen', xSplit: 1, ySplit: 2 }] });
-    const cs = wb.addWorksheet('換休');
-    const ps = data.people, last = ps.length + 1, keep = new Set(keepYears || regYears(data).filter((x) => x.auto).map((x) => x.year));
-    const own = ps.map((p) => data.leaves.filter((l) => l.pid === p.id).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)));
-    const calc = ps.map((p, i) => E.allocate(p.grants, own[i]));
-    const isLive = (y) => !!live && keep.has(y) && (!data.leaves.some((l) => yearOf(l) === y) || data.leaves.some((l) => yearOf(l) === y && l.src === undefined));
-    const liveYears = [...keep].filter(isLive).sort(), engines = [];
-    const thin = { style: 'thin', color: { argb: 'FF999999' } };
-    const paint = (r, n, fill, bold) => {
-      for (let c = 1; c <= n; c++) {
-        const x = r.getCell(c);
-        x.font = { name: '微軟正黑體', size: 12, bold: !!bold };
-        x.alignment = { horizontal: 'center' };
-        x.border = { left: thin, right: thin, top: thin, bottom: thin };
-        if (fill) x.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: fill } };
-      }
-    };
-    const row = (vals, fill, bold) => { const r = ws.addRow(vals); paint(r, last, fill, bold); return r.number; };
-    const names = ps.map((p) => p.name), HEAD = 'FFF6F7D7', SUM = 'FFF2F2F2';
-    row([MARK, ...ps.map((p, i) => p.status || i + 1)]);
-    row(['姓名', ...names], HEAD, true);
+    await wb.xlsx.load(tpl.buffer);
+    if (!usable(wb)) throw new Error('底稿不是原本的換休 Excel');
+    // 原檔裡有指向別的勤務表的名稱，這兩張表沒有用到，留著開檔會出現更新連結的警告
+    wb.definedNames.model = wb.definedNames.model.filter((n) => !n.ranges.some((x) => x.includes('[')));
+    wb.calcProperties = Object.assign({}, wb.calcProperties, { fullCalcOnLoad: true });
+    wb.worksheets.filter((s) => /^(\d{3}登記|扣\d{3}\(勿動\))$/.test(s.name)).forEach((s) => wb.removeWorksheet(s.id));
+    const ws = wb.getWorksheet('換休管制表'), cs = wb.getWorksheet('換休'), N = 35, LAB = 2 * N + 1;
+    // 共用公式先攤開，之後才能搬動
+    for (const s of [ws, cs]) s.eachRow((r) => r.eachCell((c) => { if (isFormula(c)) c.value = { formula: c.formula, result: c.result }; }));
+    const val = (r, c) => text(ws.getCell(r, c));
+    const put = (r, c, v) => { if (val(r, c) !== String(v ?? '')) ws.getCell(r, c).value = v === '' || v === undefined ? null : v; };
+    const cp = (a, b, over) => { b.style = over ? Object.assign({}, a.style, over) : a.style; };
+    let W = Math.max(ws.columnCount, 27);
 
-    const gy = new Set(); ps.forEach((p) => Object.keys(p.grants).forEach((k) => gy.add(E.yOf(+k))));
-    liveYears.forEach((y) => { gy.add(y - 2); gy.add(y - 1); gy.add(y); });
-    const months = [...gy].sort().flatMap((y) => Array.from({ length: 12 }, (_, m) => E.ym(y, m + 1)));
-    const N = Math.max(35, ps.length), LAB = 2 * N + 1; // 原檔固定 35 人的欄位配置，超過才加寬
-    const gRow = {}, table = (suffix, cell) => {
-      for (let i = 0; i < months.length; i += 12) {
-        const y = E.yOf(months[i]), from = ws.rowCount + 1;
-        for (let j = i; j < i + 12; j++) cell(months[j], j, row([`${y}年${E.mOf(months[j])}月${suffix}`]));
-        const s = row([`${y}年合計`], SUM, true);
-        ps.forEach((p, c) => { const L = colName(c + 2); ws.getCell(s, c + 2).value = { formula: `SUM(${L}${from}:${L}${from + 11})`, result: months.slice(i, i + 12).reduce((a, k) => a + ((suffix === '剩餘時數' ? p.grants[k] : calc[c].bal[k]) || 0), 0) }; });
-      }
-    };
-    table('剩餘時數', (k, j, r) => { gRow[k] = r; ps.forEach((p, c) => { if (p.grants[k] !== undefined) ws.getCell(r, c + 2).value = p.grants[k]; }); });
-    const gEnd = row([]);
-    row(['姓名', ...names], HEAD, true);
-    table('剩餘換休時數', (k, j, r) => ps.forEach((p, c) => {
-      // 用整欄範圍加 INDEX：把別格剪下貼到時數格上，也不會變成 #REF!
-      const L = colName(c + 2), g = `INDEX(${L}$1:${L}$${gEnd},ROW($A${gRow[k]}))`;
-      ws.getCell(r, c + 2).value = { formula: `IF(${g}="","",${g}-換休!${colName(LAB + 1 + c)}${j + 3})`, result: calc[c].bal[k] ?? '' };
-    }));
-    if (months.length) ws.addConditionalFormatting({ ref: `B3:${colName(last)}${ws.rowCount}`, rules: [{ type: 'cellIs', operator: 'lessThan', formulae: ['0'], priority: 1, style: { font: { color: { argb: 'FFFF0000' } } } }] });
+    let header = 0; for (let r = 3; r <= ws.rowCount; r++) if (val(r, 1) === '範例') header = r;
+    if (!header) throw new Error('底稿找不到登記區（A 欄的「範例」）');
+    let off = 0; cs.getRow(3).eachCell((c) => { const m = !off && isFormula(c) && /換休管制表!\$?[A-Z]+\$?(\d+)/.exec(c.formula); if (m) off = +m[1] - 3; });
+    if (off !== header - 2) throw new Error('底稿的「換休」分頁和登記區對不起來');
 
-    row([]);
-    const first = row(['範例', ...names], HEAD, true) + 1;
-    const colors = ['FFC6E0B4', 'FFBDD7EE', 'FFFFE699', 'FFF8CBAD'], dataRows = [];
-    const block = (label, cols, fill) => {
-      const h = Math.max(0, ...cols.map((c) => c.length)); if (!h) return;
-      row([label, ...names], HEAD, true);
-      for (let i = 0; i < h; i++) { const r = row(['', ...cols.map((c) => c[i] || '')], fill); dataRows.push([r, cols.map((c) => c[i] || '')]); }
-    };
-    const issues = data.issues || [];
-    const ys = [...new Set([...data.leaves.map((l) => +l.date.slice(0, 3)), ...issues.map((i) => i.year)])].sort();
-    ys.forEach((y, n) => {
-      const cols = ps.map((p, i) => own[i].filter((l) => yearOf(l) === y && !(isLive(y) && l.src === undefined)).flatMap((l) => {
-        const x = calc[i].result[l.id], out = x.pieces.map((q) => E.pieceText(q.src, l.date, q.hours));
-        if (x.short) out.push(`時數不足${mmdd(l)}差${x.short}`);
-        return out;
-      }).concat(issues.filter((q) => q.pid === p.id && q.year === y).map((q) => q.raw)));
-      block(`${y}年度${keep.has(y) && !isLive(y) ? AUTO : ''}`, cols, colors[n % colors.length]);
-    });
-    // 有公式的年份一律排在後面，前面所有登記都先扣完才輪到它
-    liveYears.forEach((y, n) => {
-      const ent = own.map((ls) => ls.filter((l) => yearOf(l) === y && l.src === undefined));
-      const res = ent.map((ls, i) => ls.flatMap((l) => {
-        const x = calc[i].result[l.id], out = x.pieces.map((q) => E.pieceText(q.src, l.date, q.hours));
-        if (x.short) out.push(`時數不足${mmdd(l)}差${x.short}`);
-        return out;
-      }));
-      const IN = Math.max(100, ...ent.map((q) => q.length + 40)), OUT = Math.max(120, ...res.map((q) => q.length + 50));
-      row([`${y}年度${AUTO}`, ...names], HEAD, true);
-      const top = ws.rowCount + 1;
-      for (let i = 0; i < OUT; i++) dataRows.push([row([''], colors[(ys.length + n) % colors.length]), res.map((q) => q[i] || '')]);
-      engines.push({ y, ent, res, IN, OUT, top });
-    });
-    ws.getColumn(1).width = 26;
-    for (let c = 2; c <= last; c++) ws.getColumn(c).width = 19;
-    ws.pageSetup = { paperSize: 8, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
-
-    // ---- 換休（計算用）
-    for (let c = 1; c <= N; c++) {
-      cs.getCell(1, c).value = c; cs.getCell(1, N + c).value = c; cs.getCell(1, LAB + c).value = c;
-      cs.getCell(2, c).value = '月'; cs.getCell(2, N + c).value = '時'; cs.getCell(2, LAB + c).value = '計';
+    const wipe = (s, from, to, c1, c2) => { for (let r = from; r <= to; r++) for (let c = c1; c <= c2; c++) { const x = s.getCell(r, c); x.value = null; x.style = {}; } };
+    // 上次自動產生的區塊拿掉重做（一定在最後面）
+    for (let r = header + 1; r <= ws.rowCount; r++) if (/自動產生|只要打4碼/.test(val(r, 1))) {
+      wipe(cs, r - off, cs.rowCount, 1, 2 * N);
+      for (let q = r; q <= ws.rowCount; q++) { const x = ws.getRow(q); x.hidden = false; x.outlineLevel = 0; }
+      wipe(ws, r, ws.rowCount, 1, W); break;
     }
-    cs.getCell(2, LAB).value = '年月份';
-    const off = first - 3, end = Math.max(450, ws.rowCount - off + 1);
-    dataRows.forEach(([r, vals]) => ps.forEach((p, c) => {
-      const a = `換休管制表!${colName(c + 2)}${r}`, v = vals[c], m = /^\((.*?)\)/.exec(v), h = /-(\d+)-(\d+)$/.exec(v);
-      cs.getCell(r - off, c + 1).value = { formula: `IFERROR(MID(${a},SEARCH("(",${a})+1,SEARCH(")",${a})-SEARCH("(",${a})-1),"")`, result: m ? m[1] : '' };
-      const f = `FIND("-",SUBSTITUTE(${a},"-","",1))`;
-      cs.getCell(r - off, N + c + 1).value = { formula: `IF(${a}="","",IFERROR(IF(COUNTIF(${a},"*-*")=1,MID(${a},${f}+2,2)-MID(${a},${f}-1,2),12),""))`, result: v === '' ? '' : h ? +h[2] - +h[1] : 12 };
-    }));
-    months.forEach((k, j) => {
-      cs.getCell(j + 3, LAB).value = +E.label(k);
-      ps.forEach((p, c) => {
-        const M = colName(c + 1), H = colName(N + c + 1);
-        cs.getCell(j + 3, LAB + 1 + c).value = { formula: `SUMIF($${M}$3:$${M}$${end},$${colName(LAB)}${j + 3},$${H}$3:$${H}$${end})`, result: (p.grants[k] || 0) - (calc[c].bal[k] || 0) };
-      });
+
+    // 在 at 之前插入 n 列，兩張表的公式、隱藏列、條件格式一起往下移
+    function insert(at, n) {
+      const SH = (r) => (r >= at ? r + n : r);
+      const move = (s, from, c2, rows) => {
+        for (let r = s.rowCount; r >= from; r--) {
+          for (let c = 1; c <= c2; c++) { const a = s.getCell(r, c), b = s.getCell(r + n, c); b.value = isFormula(a) ? { formula: a.formula, result: a.result } : a.value; b.style = a.style; a.value = null; a.style = {}; }
+          if (rows) { const a = s.getRow(r), b = s.getRow(r + n); b.hidden = a.hidden; b.height = a.height; b.outlineLevel = a.outlineLevel; a.hidden = false; a.height = undefined; a.outlineLevel = 0; }
+        }
+      };
+      if (at > header) move(cs, at - off, 2 * N, false);
+      move(ws, at, W, true);
+      ws.eachRow((r) => r.eachCell((c) => { if (isFormula(c)) c.value = { formula: c.formula.replace(/(換休!)?(\$?[A-Z]{1,3}\$?)(\d+)/g, (m, s, a, b) => (s ? m : a + SH(+b))), result: c.result }; }));
+      cs.eachRow((r) => r.eachCell((c) => { if (isFormula(c)) c.value = { formula: c.formula.replace(/(換休管制表!\$?[A-Z]{1,3}\$?)(\d+)/g, (m, a, b) => a + SH(+b)), result: c.result }; }));
+      ws.conditionalFormattings.forEach((f) => { f.ref = f.ref.replace(/([A-Z]+)(\d+)/g, (m, a, b) => a + SH(+b)); });
+      if (at <= header) { header += n; off += n; }
+    }
+
+    // ---- 人員：先對姓名，再對原本的欄位（改名），其他是新人
+    const ps = data.people, names = ps.map((p) => p.name), cols = ps.map(() => 0), taken = new Set();
+    const tname = {}; for (let c = 2; c <= W; c++) if (val(2, c)) tname[c] = val(2, c);
+    ps.forEach((p, i) => { const c = Object.keys(tname).find((q) => tname[q] === p.name && !taken.has(+q)); if (c) { cols[i] = +c; taken.add(+c); } });
+    ps.forEach((p, i) => { const c = +(/^p(\d+)$/.exec(p.id) || [])[1]; if (!cols[i] && tname[c] && !taken.has(c)) { cols[i] = c; taken.add(c); } });
+    ps.forEach((p, i) => { if (cols[i]) return; let c = 2; while (tname[c] || taken.has(c)) c++; cols[i] = c; taken.add(c); });
+    const last = Math.max(W, ...cols);
+    if (last > N + 1) throw new Error(`原格式最多放 ${N} 人，請先清掉不需要的人員`);
+    for (let c = W + 1; c <= last; c++) { for (let r = 1; r <= ws.rowCount; r++) cp(ws.getCell(r, 26), ws.getCell(r, c)); ws.getColumn(c).width = ws.getColumn(26).width; }
+    W = last;
+    const nameRows = tpl.nameRows || Array.from({ length: header - 1 }, (_, i) => i + 2).filter((r) => Object.keys(tname).some((c) => val(r, +c) === tname[c]));
+    ps.forEach((p, i) => {
+      const c = cols[i];
+      nameRows.forEach((r) => { const x = ws.getCell(r, c); if (isFormula(x)) x.value = { formula: x.formula, result: p.name }; else put(r, c, p.name); });
+      if (p.status) put(1, c, p.status); else if (isNaN(+val(1, c)) || !val(1, c)) ws.getCell(1, c).value = c - 1;
+      if (ws.getColumn(c).hidden) ws.getColumn(c).hidden = false;
     });
+    Object.keys(tname).map(Number).filter((c) => !taken.has(c)).forEach((c) => { // 清掉的人：內容拿掉、欄位隱藏
+      for (let r = 2; r <= ws.rowCount; r++) if (!isFormula(ws.getCell(r, c))) ws.getCell(r, c).value = null;
+      for (let r = 3; r <= ws.rowCount; r++) { const x = ws.getCell(r, c); if (isFormula(x)) x.value = { formula: x.formula, result: 0 }; }
+      for (let r = 3; r <= cs.rowCount; r++) [[c - 1, ''], [N + c - 1, ''], [LAB + c - 1, 0]].forEach(([q, v]) => { const x = cs.getCell(r, q); if (isFormula(x)) x.value = { formula: x.formula, result: v }; });
+      ws.getColumn(c).hidden = true;
+    });
+
+    const own = ps.map((p) => data.leaves.filter((l) => l.pid === p.id).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)));
+    const calc = ps.map((p, i) => E.allocate(p.grants, own[i])), issues = data.issues || [];
+    const info = new Map(regYears(data).map((x) => [x.year, x]));
+    const keep = [...new Set(keepYears || [...info.values()].filter((x) => x.auto).map((x) => x.year))].sort();
+    const isReg = (y) => keep.includes(y) && (!info.get(y) || info.get(y).auto); // 以登記分頁為準、管制表自動產生的年份
+    const regs = keep.filter(isReg);
+
+    // ---- 每月時數、剩餘換休時數：缺的年度照最後一年的樣子往下補
+    const scan = (re) => { const o = {}; for (let r = 3; r < header; r++) { const m = re.exec(val(r, 1)); if (m) o[E.ym(+m[1], +m[2])] = r; } return o; };
+    const G = /^(\d{3})年(\d{1,2})月(?:剩餘)?時數$/, Q = /^(\d{3})年(\d{1,2})月剩餘換休時數$/;
+    const top = (o) => Math.max(...Object.keys(o).map(Number));
+    const need = Math.max(...ps.flatMap((p) => Object.keys(p.grants).map((k) => E.yOf(+k))), ...regs, E.yOf(top(scan(G))));
+    const labRow = {}; let labEnd = 2;
+    for (let r = 3; r <= cs.rowCount; r++) { const v = text(cs.getCell(r, LAB)); if (/^\d{5}$/.test(v)) { labRow[E.ym(+v.slice(0, 3), +v.slice(3))] = r; labEnd = r; } }
+    for (let y = E.yOf(top(scan(G))) + 1; y <= need; y++) {
+      const g = scan(G)[E.ym(y - 1, 12)]; insert(g + 1, 13);
+      for (let i = 0; i < 13; i++) for (let c = 1; c <= W; c++) cp(ws.getCell(g - 12 + i, c), ws.getCell(g + 1 + i, c));
+      for (let m = 1; m <= 12; m++) ws.getCell(g + 1 + m, 1).value = `${y}年${m}月剩餘時數`;
+      const q = scan(Q)[E.ym(y - 1, 12)]; insert(q + 2, 13);
+      for (let i = 0; i < 13; i++) for (let c = 1; c <= W; c++) cp(ws.getCell(q - 11 + i, c), ws.getCell(q + 2 + i, c));
+      for (let m = 1; m <= 12; m++) ws.getCell(q + 1 + m, 1).value = `${y}年${m}月剩餘換休時數`;
+      for (let c = 2; c <= W; c++) { const a = ws.getCell(q + 1, c); if (isFormula(a)) ws.getCell(q + 14, c).value = { formula: `SUM(${colName(c)}${q + 2}:${colName(c)}${q + 13})`, result: 0 }; }
+      for (let m = 1; m <= 12; m++) {
+        const r = labEnd + 1;
+        for (let c = LAB; c <= LAB + N; c++) {
+          const a = cs.getCell(labEnd, c), b = cs.getCell(r, c); cp(a, b);
+          b.value = c === LAB ? +E.label(E.ym(y, m)) : { formula: a.formula.replace(new RegExp(`(\\$?${colName(LAB)}\\$?)${labEnd}\\b`), `$1${r}`), result: 0 };
+        }
+        labRow[E.ym(y, m)] = r; labEnd = r;
+      }
+    }
+    const gRow = scan(G), rRow = scan(Q), gEnd = gRow[top(gRow)] + 1;
+    const used = calc.map((x) => { const u = {}; Object.values(x.result).forEach((q) => q.pieces.forEach((z) => { u[z.src] = (u[z.src] || 0) + z.hours; })); return u; });
+    ps.forEach((p, i) => {
+      const c = cols[i], C = colName(c), T = colName(LAB + c - 1);
+      for (const k in gRow) if (+k >= E.ym(FIRST_YEAR, 1)) put(gRow[k], c, p.grants[k]);
+      for (const k in rRow) {
+        if (+k < E.ym(tpl.nameRows ? FIRST_YEAR : 114, 1) || !labRow[k]) continue;
+        const x = ws.getCell(rRow[k], c), ref = `換休!${T}${labRow[k]}`;
+        // 原檔 114 年有幾格對錯月份，一併對正
+        const ok = isFormula(x) && new RegExp(ref + '(?!\\d)').test(x.formula);
+        x.value = { formula: ok ? x.formula : `${C}${gRow[k]}-${ref}`, result: (p.grants[k] || 0) - (used[i][k] || 0) };
+        const z = cs.getCell(labRow[k], LAB + c - 1); if (isFormula(z)) z.value = { formula: z.formula, result: used[i][k] || 0 };
+      }
+      if (tpl.nameRows) for (const k in labRow) { const z = cs.getCell(labRow[k], LAB + c - 1); if (isFormula(z)) z.value = { formula: z.formula, result: used[i][k] || 0 }; }
+      for (const k in rRow) if (E.mOf(+k) === 12 && +k > E.ym(tpl.nameRows ? FIRST_YEAR : 114, 1)) {
+        const r = rRow[k], x = ws.getCell(r + 1, c); let s = 0; for (let q = r - 11; q <= r; q++) s += +val(q, c) || 0;
+        x.value = { formula: `SUM(${C}${r - 11}:${C}${r})`, result: s };
+      }
+    });
+
+    // ---- 登記區
+    const link = (r, c) => { // 換休分頁：從登記格拆出月份和時數，公式同原檔
+      const a = `換休管制表!${colName(c)}${r}`, v = val(r, c), m = /^\((.*?)\)/.exec(v), t = /-(\d+)-(\d+)$/.exec(v), f = `FIND("-",SUBSTITUTE(${a},"-","",1))`;
+      const x = cs.getCell(r - off, c - 1), z = cs.getCell(r - off, N + c - 1);
+      cp(cs.getCell(3, c - 1), x); cp(cs.getCell(3, N + c - 1), z);
+      x.value = { formula: `IFERROR(MID(${a},SEARCH("(",${a})+1,SEARCH(")",${a})-SEARCH("(",${a})-1),"")`, result: m ? m[1] : '' };
+      z.value = { formula: `IF(${a}="","",IF(COUNTIF(${a},"*-*")=1,MID(${a},${f}+2,2)-MID(${a},${f}-1,2),12))`, result: v === '' ? '' : t ? +t[2] - +t[1] : 12 };
+    };
+    const secs = []; let year = 0, legacy = false, prev;
+    for (let r = header + 1; r <= ws.rowCount; r++) {
+      const lab = val(r, 1), a = /^(\d{3})年/.exec(lab);
+      if (a && (+a[1] >= 114 || lab.startsWith(a[1] + '年度'))) { year = +a[1]; legacy = false; } else if (!year || legacy) { year = r - header <= 16 ? 112 : 113; legacy = true; }
+      if (!prev || prev.year !== year) secs.push(prev = { year, start: r, end: r }); else prev.end = r;
+    }
+    const tail = secs[secs.length - 1], mark = (r) => JSON.stringify(ws.getCell(r, 3).fill || null) + !!(ws.getCell(r, 3).border || {}).left;
+    { let e = tail.start; while (e < tail.end && mark(e + 1) === mark(tail.start)) e++; tail.end = e; }
+    const base = tail.end; // 樣式樣本
+    const at = (y) => secs.find((x) => x.year === y);
+    const paint = (r, y) => {
+      const th = [8, 5, 7, 9][(((y - 116) % 4) + 4) % 4], fill = { type: 'pattern', pattern: 'solid', fgColor: { theme: th, tint: 0.5999938962981048 } };
+      for (let c = 1; c <= W; c++) { const x = ws.getCell(r, c); x.value = null; cp(ws.getCell(base, c === 1 ? 1 : c === 2 || !(ws.getCell(base, c).border || {}).left ? 3 : c), x, c === 1 ? {} : { fill }); }
+      cp(ws.getCell(at(tail.year).start, 1), ws.getCell(r, 1)); ws.getRow(r).hidden = false;
+    };
+    const canon = (t, y) => { const x = parsePiece(t, y); return x ? E.pieceText(x.src, x.date, x.hours) : t; };
+    const pieces = (i, ls) => ls.flatMap((l) => {
+      const x = calc[i].result[l.id], out = x.pieces.map((q) => E.pieceText(q.src, l.date, q.hours));
+      if (x.short) out.push(`時數不足${mmdd(l)}差${x.short}`);
+      return out;
+    });
+    const years = [...new Set([...info.keys(), ...issues.map((x) => x.year)])].sort();
+    for (const y of years) {
+      const want = ps.map((p, i) => pieces(i, own[i].filter((l) => yearOf(l) === y && !(isReg(y) && l.src === undefined)))
+        .concat(issues.filter((q) => q.pid === p.id && q.year === y && !(isReg(y) && q.raw[0] !== '(')).map((q) => q.raw)));
+      let s = at(y); const most = Math.max(0, ...want.map((x) => x.length));
+      if (!s) {
+        if (!most) continue;
+        const e = secs[secs.length - 1].end; s = { year: y, start: e + 1, end: e + Math.max(47, most + 5) };
+        for (let r = s.start; r <= s.end; r++) { paint(r, y); for (let c = 2; c <= N + 1; c++) link(r, c); }
+        secs.push(s); ws.getCell(s.start, 1).value = `${y}年度`;
+      }
+      ps.forEach((p, i) => {
+        const c = cols[i], have = []; for (let r = s.start; r <= s.end; r++) if (val(r, c)) have.push(canon(val(r, c), y));
+        if (JSON.stringify([...have].sort()) === JSON.stringify([...want[i]].sort())) return; // 沒變動就不碰
+        const cap = s.end - s.start + 1;
+        if (want[i].length > cap) {
+          if (y < 114) throw new Error(`${y} 年 ${p.name} 的登記超過原本的格數`);
+          const n = want[i].length - cap + 5, e = s.end; insert(e + 1, n);
+          for (let r = e + 1; r <= e + n; r++) { for (let q = 1; q <= W; q++) cp(ws.getCell(e, q), ws.getCell(r, q)); ws.getRow(r).hidden = ws.getRow(e).hidden; }
+          s.end = e + n; secs.forEach((x) => { if (x.start > e) { x.start += n; x.end += n; } });
+          for (let r = e + 1; r <= s.end; r++) for (let q = 2; q <= N + 1; q++) link(r, q);
+        }
+        for (let r = s.start; r <= s.end; r++) { put(r, c, want[i][r - s.start]); link(r, c); }
+      });
+    }
+    const first = header + 1, engines = []; let bottom = secs[secs.length - 1].end;
+    // 以登記分頁為準的年份排在最後，前面所有登記都先扣完才輪到它
+    regs.forEach((y) => {
+      const ent = own.map((ls) => ls.filter((l) => yearOf(l) === y && l.src === undefined)), res = ent.map((ls, i) => pieces(i, ls));
+      const IN = Math.max(100, ...ent.map((q) => q.length + 40)), OUT = Math.max(live ? 100 : 47, ...res.map((q) => q.length + (live ? 50 : 5))), t = bottom + 1;
+      for (let r = t; r < t + OUT; r++) { paint(r, y); ps.forEach((p, i) => { if (res[i][r - t]) ws.getCell(r, cols[i]).value = res[i][r - t]; }); for (let c = 2; c <= N + 1; c++) link(r, c); }
+      ws.getCell(t, 1).value = `${y}年度${AUTO}`; bottom = t + OUT - 1;
+      engines.push({ y, ent, res, IN, OUT, top: t });
+    });
+    if (bottom - off > 450) cs.eachRow((r) => r.eachCell((c) => { if (isFormula(c) && c.formula.startsWith('SUMIF')) c.value = { formula: c.formula.replace(/([A-Z]\$?)450\b/g, `$1${bottom - off + 50}`), result: c.result }; }));
 
     // ---- NNN登記
-    [...keep].filter((y) => !isLive(y)).sort().forEach((y) => {
+    const thin = { style: 'thin', color: { argb: 'FF999999' } }, HEAD = 'FFF6F7D7', SUM = 'FFF2F2F2';
+    const dye = (r, n, fill, bold) => { for (let c = 1; c <= n; c++) r.getCell(c).style = { font: { name: '微軟正黑體', size: 12, bold: !!bold }, alignment: { horizontal: 'center' }, border: { left: thin, right: thin, top: thin, bottom: thin }, fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: fill } } }; };
+    const max = Math.max(...cols);
+    const list = (y, note, lists) => {
       const g = wb.addWorksheet(`${y}登記`, { views: [{ state: 'frozen', xSplit: 1, ySplit: 5 }] });
-      g.getCell('A1').value = `${y}年登記：整天打 0511，只扣2小時打 0511-02。在這裡修改後，要匯入網頁才會重新計算扣哪個月。有括號的是以前就指定好月份的紀錄。`;
-      g.getCell('A1').font = { name: '微軟正黑體', size: 12, bold: true };
-      const cols = ps.map((p, i) => own[i].filter((l) => yearOf(l) === y)
-        .map((l) => (l.src !== undefined ? E.pieceText(l.src, l.date, l.hours) : mmdd(l) + (l.hours === E.FULL ? '' : `-${E.pad(l.hours)}`)))
-        .concat(issues.filter((q) => q.pid === p.id && q.year === y).map((q) => q.raw)));
-      g.getRow(3).values = ['姓名', ...names]; paint(g.getRow(3), last, HEAD, true);
-      const h = Math.max(20, ...cols.map((c) => c.length + 5));
-      for (let i = 0; i < h; i++) {
-        const q = g.getRow(6 + i); q.values = [i + 1, ...cols.map((c) => c[i] || null)]; paint(q, last, 'FFFFF2CC');
-        for (let c = 2; c <= last; c++) q.getCell(c).numFmt = '@';
-      }
-      g.getColumn(1).width = 10; for (let c = 2; c <= last; c++) g.getColumn(c).width = 19;
+      g.getCell('A1').value = note; g.getCell('A1').font = { name: '微軟正黑體', size: 12, bold: true };
+      dye(g.getRow(3), max, HEAD, true); g.getCell(3, 1).value = '姓名'; ps.forEach((p, i) => { g.getCell(3, cols[i]).value = p.name + (p.status ? `(${p.status})` : ''); });
+      const h = Math.max(20, ...lists.map((c) => c.length + 5));
+      for (let i = 0; i < h; i++) { const q = g.getRow(6 + i); dye(q, max, 'FFFFF2CC'); q.getCell(1).value = i + 1; ps.forEach((p, n) => { const x = q.getCell(cols[n]); x.numFmt = '@'; if (lists[n][i]) x.value = lists[n][i]; }); }
+      g.getColumn(1).width = 10; for (let c = 2; c <= max; c++) g.getColumn(c).width = 19;
+    };
+    keep.forEach((y) => {
+      const x = engines.find((e) => e.y === y), extra = ps.map((p) => issues.filter((q) => q.pid === p.id && q.year === y && q.raw[0] !== '(').map((q) => q.raw));
+      if (!x) list(y, `${y}年登記${VIEW}：紀錄以「換休管制表」為準，要改請改那邊。`, ps.map((p, i) => own[i].filter((l) => yearOf(l) === y).map((l) => E.pieceText(l.src, l.date, l.hours))));
+      else if (live) liveSheets(wb, x, { later: new Set(regs.filter((v) => v > y)), ws, ps, own, calc, cols, last: max, names, first, gEnd, gRow, N, off, paint: dye, HEAD, SUM, extra });
+      else list(y, `${y}年登記：整天打 0511，只扣2小時打 0511-02。在這裡修改後，要匯入網頁才會重新計算扣哪個月。`, x.ent.map((ls, i) => ls.map(short).concat(extra[i])));
     });
-    engines.forEach((x) => liveSheets(wb, x, { later: new Set(liveYears.filter((v) => v > x.y)), ws, ps, own, calc, last, names, first, gEnd, gRow, N, off, paint, HEAD, SUM }));
     return wb;
   }
 
   // 「NNN登記」＋隱藏的「扣NNN(勿動)」：在 Excel 裡重現 engine.js 的扣法（依填寫順序，從最舊的月份先扣）
-  function liveSheets(wb, { y, ent, res, IN, OUT, top }, { later, ws, ps, own, calc, last, names, first, gEnd, gRow, N, off, paint, HEAD, SUM }) {
+  function liveSheets(wb, { y, ent, res, IN, OUT, top }, { later, ws, ps, own, calc, last, names, first, gEnd, gRow, N, off, paint, HEAD, SUM, cols, extra }) {
     const g = wb.addWorksheet(`${y}登記`, { views: [{ state: 'frozen', xSplit: 1, ySplit: 5 }] });
     const h = wb.addWorksheet(`扣${y}(勿動)`, { state: 'hidden' });
     const M = '換休管制表!', G = `'${y}登記'!`, H = `'扣${y}(勿動)'!`, I0 = 6, B0 = 4, H0 = 42;
@@ -273,22 +360,22 @@
     g.getCell('A1').font = { name: '微軟正黑體', size: 12, bold: true }; g.getCell('A2').font = { name: '微軟正黑體', size: 12 };
     [[3, '姓名', HEAD], [4, '需要檢查', SUM], [5, `${y - 2}年1月起尚餘`, SUM]].forEach(([q, s, c]) => { g.getCell(q, 1).value = s; paint(g.getRow(q), last, c, true); });
     for (let i = 0; i < IN; i++) {
-      const q = g.getRow(I0 + i); q.values = [i + 1, ...ent.map((ls) => (ls[i] ? mmdd(ls[i]) + (ls[i].hours === E.FULL ? '' : `-${E.pad(ls[i].hours)}`) : null))];
-      paint(q, last, 'FFFFF2CC'); for (let c = 2; c <= last; c++) q.getCell(c).numFmt = '@';
+      const q = g.getRow(I0 + i); paint(q, last, 'FFFFF2CC'); q.getCell(1).value = i + 1;
+      ps.forEach((p, n) => { const x = q.getCell(cols[n]), v = ent[n][i] ? short(ent[n][i]) : extra[n][i - ent[n].length]; x.numFmt = '@'; if (v) x.value = v; });
     }
     h.getCell('A1').value = '此表由公式計算，請勿修改'; h.getCell('A3').value = '各月期初餘額'; h.getCell(H0 - 1, 1).value = '每筆登記時數(格式不對=0)';
     ['處理到第幾筆', '這筆還要扣幾小時', '扣的月份序號', '該月扣前餘額', '本次扣', '指標', '指標月剩餘'].forEach((s, j) => { h.getCell(blk[j] - 2, 1).value = s; });
     const mons = Array.from({ length: 36 }, (_, i) => E.ym(y - 2, 1) + i);
     mons.forEach((k, i) => { h.getCell(B0 + i, 1).value = E.label(k); });
-    const X0 = last + 5;
+    const X0 = last + 5; // 隱藏的檢查欄
     ps.forEach((p, i) => {
-      const c = i + 2, C = colName(c), X = colName(X0 + i), Hc = colName(N + i + 1), rng = `${C}$5:${C}$${I0 + IN}`;
+      const c = cols[i], C = colName(c), X = colName(X0 + c - 2), Hc = colName(N + c - 1), rng = `${C}$5:${C}$${I0 + IN}`;
       f(g.getCell(3, c), `${M}${C}$2&IF(ISTEXT(${M}${C}$1),"("&${M}${C}$1&")","")`, names[i] + (p.status ? `(${p.status})` : ''));
       for (let q = 0; q < IN; q++) {
         const x = `INDEX(${G}${rng},${q + 2})`, z = `INDEX(${rng},${q + 2})`;
         const n = `IF(LEN(${x})=4,12,IF(MID(${x},5,1)<>"-",0,IF(LEN(${x})<=7,VALUE(MID(${x},6,2)),IF(AND(LEN(${x})=10,MID(${x},8,1)="-"),VALUE(MID(${x},9,2))-VALUE(MID(${x},6,2)),0))))`;
         f(h.getCell(H0 + q, c), `IF(${x}="",0,IFERROR(IF(AND(LEN(${x})>=4,VALUE(MID(${x},1,2))>=1,VALUE(MID(${x},1,2))<=12,DAY(DATE(${y + 1911},MID(${x},1,2),MID(${x},3,2)))=VALUE(MID(${x},3,2)),${n}>=1,${n}<=12),${n},0),0))`);
-        f(g.getCell(I0 + q, X0 + i), `IF(${z}="",0,IF(OR(${H}${C}${H0 + q}=0,SUMPRODUCT(--(${rng}=${z}))>1,COUNTIF(${M}${C}$${top}:${C}$${top + OUT - 1},"時數不足"&LEFT(${z},4)&"*")>0),1,0))`);
+        f(g.getCell(I0 + q, X0 + c - 2), `IF(${z}="",0,IF(OR(${H}${C}${H0 + q}=0,SUMPRODUCT(--(${rng}=${z}))>1,COUNTIF(${M}${C}$${top}:${C}$${top + OUT - 1},"時數不足"&LEFT(${z},4)&"*")>0),1,0))`);
       }
       h.getCell(H0 + IN, c).value = 0;
       mons.forEach((k, m) => f(h.getCell(B0 + m, c), `N(INDEX(${M}${C}$1:${C}$${gEnd},ROW(${M}$A${gRow[k]})))-SUMPRODUCT(--(MID(${M}${C}$${first}:${C}$${top - 1},2,5)=$A${B0 + m}),換休!${Hc}$${first - off}:${Hc}$${top - 1 - off})`));
@@ -313,7 +400,7 @@
       const spent = own[i].filter((l) => l.src !== undefined || !later.has(yearOf(l)))
         .flatMap((l) => calc[i].result[l.id].pieces).filter((q) => q.src >= mons[0] && q.src <= mons[35]).reduce((s, q) => s + q.hours, 0);
       f(g.getCell(5, c), `SUM(${H}${C}${B0}:${C}${B0 + 35})-SUM(${H}${C}${D}:${C}${D + OUT - 1})`, mons.reduce((s, k) => s + (p.grants[k] || 0), 0) - spent);
-      g.getColumn(X0 + i).hidden = true;
+      g.getColumn(X0 + c - 2).hidden = true;
     });
     const L = colName(last), area = `B${I0}:${L}${I0 + IN - 1}`, rule = (ref, formula) => g.addConditionalFormatting({ ref, rules: [{ type: 'expression', priority: 1, formulae: [formula], style: { fill: RED } }] });
     rule(area, `${colName(X0)}${I0}=1`); rule(`B4:${L}4`, 'B4>0');
@@ -322,6 +409,6 @@
     g.getColumn(1).width = 20; for (let c = 2; c <= last; c++) g.getColumn(c).width = 14;
   }
 
-  const api = { importWorkbook, exportWorkbook, parsePiece, regYears };
+  const api = { importWorkbook, exportWorkbook, parsePiece, regYears, usable };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Excel = api;
 })(typeof self !== 'undefined' ? self : this);

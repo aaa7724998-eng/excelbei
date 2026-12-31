@@ -4,7 +4,8 @@
 
 - 整天打 `0511`（12 小時），只扣 2 小時打 `0511-02`。
 - 從休假當月往前 24 個月內，最舊的月份先扣；超過兩年的列為封存。
-- 年份、人數、登記筆數都沒有上限。
+- 年份、登記筆數沒有上限；匯出的 Excel 依原格式最多 35 人。
+- 匯出以匯入的原檔為底稿，沒變動的格子和版面保持原樣；沒有原檔時用 `layout.js` 的空白版面。
 
 ## 資料放在哪裡
 
@@ -19,6 +20,6 @@ GitHub 倉庫 → Settings → Pages → Source 選 *Deploy from a branch* → �
 
 ## 開發
 
-`node test/test.js` 執行測試（使用虛構資料）。Excel 讀寫使用 [ExcelJS](https://github.com/exceljs/exceljs) 4.4.0（MIT，放在 `vendor/`）。
+`node test/test.js` 執行測試（使用虛構資料）。Excel 讀寫使用 [ExcelJS](https://github.com/exceljs/exceljs) 4.4.0（MIT，放在 `vendor/`，只把預設字型 Calibri 11 改成原檔的新細明體 12）。
 
 改了 `style.css` 或任何 `.js` 後要執行 `node version.js`，更新 `index.html` 裡的版本碼，避免瀏覽器把新畫面配上舊程式。測試會檢查。

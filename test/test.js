@@ -47,13 +47,16 @@ assert.strictEqual(X.parsePiece('(11201)622', 112).date, '112-06-22');
   // 匯出再匯入：餘額、登記、狀態、待確認都要一樣，不管留不留登記分頁
   const b0 = data.people.map((q) => E.allocate(q.grants, data.leaves.filter((l) => l.pid === q.id)).bal);
   assert.deepStrictEqual(X.regYears(data, 116).map((x) => [x.year, x.count, x.auto]), [[115, 2, false], [116, 1, true], [117, 0, false]]);
+  global.window = {}; require('../layout.js');
+  const tpl = { buffer: Buffer.from(window.HX_LAYOUT.data, 'base64'), nameRows: window.HX_LAYOUT.nameRows };
   for (const [keep, live] of [[[116]], [[]], [[115]], [[115, 116, 117]], [[116], 1], [[115, 116, 117], 1]]) {
-    const out = new ExcelJS.Workbook(); await out.xlsx.load(await X.exportWorkbook(ExcelJS, data, keep, live).xlsx.writeBuffer());
+    const out = new ExcelJS.Workbook(); await out.xlsx.load(await (await X.exportWorkbook(ExcelJS, tpl, data, keep, live)).xlsx.writeBuffer());
+    assert(X.usable(out)); assert.strictEqual(out.getWorksheet('換休管制表').getRow(3).hidden, true, '隱藏列要保留');
     assert.deepStrictEqual(out.worksheets.filter((q) => q.state !== 'hidden').map((q) => q.name), ['換休管制表', '換休', ...keep.map((y) => y + '登記')]);
     const back = X.importWorkbook(out);
     assert.deepStrictEqual(back.data.people.map((q) => E.allocate(q.grants, back.data.leaves.filter((l) => l.pid === q.id)).bal), b0);
     assert.strictEqual(back.data.leaves.length, 3); assert.strictEqual(back.data.issues.length, 2);
-    assert.strictEqual(back.data.leaves.filter((l) => l.src === undefined).length, keep.includes(116) ? 1 : 0);
+    assert.strictEqual(back.data.leaves.filter((l) => l.src === undefined).length, keep.includes(116) ? 1 : 0, String(keep));
     assert.strictEqual(back.data.people[1].status, '調走');
   }
   console.log('全部通過');
