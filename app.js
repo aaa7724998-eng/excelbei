@@ -23,7 +23,8 @@
   function load() {
     try {
       const s = JSON.parse(localStorage.getItem(KEY) || 'null');
-      if (s) { db = checkDb(s.db); dirty = s.dirty || 0; lastBackup = s.lastBackup || ''; }
+      if (!s) { db = { version: 1, people: [], leaves: [], issues: [] }; dirty = 0; lastBackup = ''; }
+      else { db = checkDb(s.db); dirty = s.dirty || 0; lastBackup = s.lastBackup || ''; }
     } catch (e) { storageOk = false; notice = ['讀不到之前存的資料：' + e.message + '。請用「還原備份」。']; }
   }
   function store() {
@@ -42,11 +43,14 @@
     kids.flat().forEach((c) => c !== null && c !== undefined && e.append(c));
     return e;
   }
-  function ask(textMsg, yes) {
+  // 回傳 true（確定）、false（取消）或 'alt'（第三個按鈕）
+  function ask(textMsg, yes, alt) {
     return new Promise((ok) => {
       const d = $('dlg'); $('dlgText').textContent = textMsg; $('dlgYes').textContent = yes || '確定';
       const done = (v) => { d.onclose = null; d.close(); ok(v); };
-      $('dlgYes').onclick = () => done(true); $('dlgNo').onclick = () => done(false); d.onclose = () => ok(false);
+      $('dlgYes').onclick = () => done(true); $('dlgNo').onclick = () => done(false); $('dlgAlt').onclick = () => done('alt');
+      $('dlgAlt').hidden = !alt; $('dlgAlt').textContent = alt || '';
+      d.onclose = () => ok(false);
       d.showModal();
     });
   }
@@ -245,6 +249,7 @@
     else s.textContent = lastBackup ? `已備份（${lastBackup}）` : '';
   }
   function render() {
+    ['bExport', 'bBackup', 'bClose'].forEach((b) => { $(b).hidden = !db.people.length; });
     $('year').textContent = `${year} 年`;
     if (tab === 'issues' && !db.issues.length) tab = 'reg';
     $('tabs').replaceChildren(...TABS.concat(db.issues.length ? [['issues', `待確認 (${db.issues.length})`]] : []).map(([k, t]) => h('button', { role: 'tab', 'aria-selected': String(k === tab), onclick: () => { tab = k; notice = []; regMsg = []; render(); } }, t)));
@@ -266,13 +271,21 @@
 
   $('yPrev').onclick = () => { year--; regMsg = []; render(); };
   $('yNext').onclick = () => { year++; regMsg = []; render(); };
-  $('bImport').onclick = () => $('fExcel').click();
-  $('bRestore').onclick = () => $('fJson').click();
-  $('bBackup').onclick = () => {
+  $('bClose').onclick = async () => {
+    const a = dirty
+      ? await ask(`有 ${dirty} 次修改還沒備份。\n關閉後，這個瀏覽器裡的資料會清掉，沒有備份就找不回來。`, '先下載備份', '不備份，直接關閉')
+      : await ask('關閉目前的檔案？\n這個瀏覽器裡的資料會清掉，之後可以用備份檔還原。', '關閉');
+    if (!a) return;
+    if (dirty && a !== 'alt') { backup(); notice = ['備份已下載。確認檔案有存好，再按一次「關閉檔案」。']; render(); return; }
+    try { localStorage.removeItem(KEY); } catch (e) { /* 無法存取時本來就沒有存檔 */ }
+    load(); tab = 'reg'; year = today.y; who = ''; draft = ''; regMsg = []; notice = ['已關閉。可以匯入新的檔案了。']; render();
+  };
+  $('bBackup').onclick = () => backup();
+  function backup() {
     if (!db.people.length) return fail(new Error('還沒有資料可以備份'));
     download(new Blob([JSON.stringify(db)], { type: 'application/json' }), `換休備份${stamp()}.json`);
     dirty = 0; lastBackup = `${today.m}/${t0.getDate()}`; store(); status();
-  };
+  }
   $('bExport').onclick = async () => {
     if (!db.people.length) return fail(new Error('還沒有資料可以匯出'));
     try {
