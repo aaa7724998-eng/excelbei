@@ -19,7 +19,7 @@
       if (!ids.has(l.pid) || !/^\d{3}-\d\d-\d\d$/.test(l.date) || !(l.hours >= 1 && l.hours <= 12)) throw new Error('備份檔的登記資料有問題');
     });
     return { version: 1, people: d.people, leaves: d.leaves, issues: (Array.isArray(d.issues) ? d.issues : []).filter((i) => ids.has(i.pid)),
-      dropYears: (Array.isArray(d.dropYears) ? d.dropYears : []).filter(Number.isInteger) };
+keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
   }
   function load() {
     try {
@@ -288,16 +288,15 @@
     dirty = 0; lastBackup = `${today.m}/${t0.getDate()}`; store(); status();
   }
   $('bExport').onclick = () => {
-    const ys = window.Excel.regYears(db), drop = new Set(db.dropYears || []), d = $('dlgX');
-    $('xYears').replaceChildren(...(ys.length ? ys.map((y) => h('label', {}, h('input', { type: 'checkbox', checked: !drop.has(y), onchange: (e) => {
-      if (e.target.checked) drop.delete(y); else drop.add(y);
-      db.dropYears = [...drop]; store();
-    } }), ` ${y}登記`)) : [h('p', { className: 'hint' }, '目前沒有在網頁上登記的年份，所以沒有登記分頁。')]));
+    const d = $('dlgX'), ys = window.Excel.regYears(db, today.y), memo = db.keepYears || (db.keepYears = {});
+    const on = (x) => memo[x.year] ?? x.auto;
+    $('xYears').replaceChildren(...ys.map((x) => h('label', {}, h('input', { type: 'checkbox', checked: on(x), onchange: (e) => { memo[x.year] = e.target.checked; store(); } }),
+      ` ${x.year}登記 `, h('span', { className: 'hint' }, x.count ? `${x.count} 筆` : '空白頁'))));
     $('xNo').onclick = () => d.close();
     $('xYes').onclick = async () => {
       d.close();
       try {
-        const wb = window.Excel.exportWorkbook(await excelJS(), db, ys.filter((y) => !drop.has(y)));
+        const wb = window.Excel.exportWorkbook(await excelJS(), db, ys.filter(on).map((x) => x.year));
         download(new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `換休管制表${stamp()}.xlsx`);
       } catch (e) { fail(e); }
     };
@@ -310,7 +309,7 @@
       const J = await excelJS(), wb = new J.Workbook(); await wb.xlsx.load(await f.arrayBuffer());
       const r = window.Excel.importWorkbook(wb); notice = [];
       if (!(await replaceOk())) return render();
-      db = checkDb({ ...r.data, dropYears: db.dropYears }); who = '';
+      db = checkDb({ ...r.data, keepYears: db.keepYears }); who = '';
       notice = [`匯入完成：${db.people.length} 人、${db.leaves.length} 筆登記。`, ...(db.issues.length ? [`有 ${db.issues.length} 筆看不懂，列在下面，請確認。`] : []), ...r.warnings];
       tab = db.issues.length ? 'issues' : 'reg'; change();
     } catch (e) { fail(new Error('匯入失敗：' + e.message)); }

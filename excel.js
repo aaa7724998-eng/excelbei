@@ -109,16 +109,25 @@
       for (const p of people) for (let r = 6; r <= s.rowCount; r++) {
         const t = text(s.getCell(r, p.col));
         if (!t) continue;
-        const x = E.parseInput(t, +m[1]);
-        if (x.error) issue(p, s.getCell(r, p.col).address, s.name, t, +m[1], [text(s.getCell(r - 1, p.col)), text(s.getCell(r + 1, p.col))]); else add(p, x);
+        // 指定月份的舊紀錄在登記分頁裡寫成 (11309)0118，照原樣讀回
+        const x = t[0] === '(' ? parsePiece(t, +m[1]) : E.parseInput(t, +m[1]);
+        if (!x || x.error || x.hours > E.FULL) issue(p, s.getCell(r, p.col).address, s.name, t, +m[1], [text(s.getCell(r - 1, p.col)), text(s.getCell(r + 1, p.col))]); else add(p, x);
       }
     }
     people.forEach((p) => delete p.col);
     return { data: { version: 1, people, leaves, issues }, warnings };
   }
 
-  // 有在網頁上登記（或匯入自「NNN登記」）的年份，才有登記分頁可以留
-  const regYears = (data) => [...new Set(data.leaves.filter((l) => l.src === undefined).map((l) => +l.date.slice(0, 3)))].sort();
+  const yearOf = (l) => +l.date.slice(0, 3);
+  // 可以選的登記分頁：有紀錄的每一年，加上 thisYear 和下一年（可留空白頁）
+  // auto = 那年有交給網頁自動扣的登記，預設保留
+  function regYears(data, thisYear) {
+    const n = new Map();
+    const at = (y) => n.get(y) || n.set(y, { year: y, count: 0, auto: false }).get(y);
+    if (thisYear) { at(thisYear); at(thisYear + 1); }
+    data.leaves.forEach((l) => { const x = at(yearOf(l)); x.count++; if (l.src === undefined) x.auto = true; });
+    return [...n.values()].sort((a, b) => a.year - b.year);
+  }
   const colName = (n) => { let s = ''; for (; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s; return s; };
   const mmdd = (l) => l.date.slice(4).replace('-', '');
 
@@ -131,7 +140,7 @@
     wb.calcProperties.fullCalcOnLoad = true;
     const ws = wb.addWorksheet('換休管制表', { views: [{ state: 'frozen', xSplit: 1, ySplit: 2 }] });
     const cs = wb.addWorksheet('換休');
-    const ps = data.people, last = ps.length + 1, keep = new Set(keepYears || regYears(data));
+    const ps = data.people, last = ps.length + 1, keep = new Set(keepYears || regYears(data).filter((x) => x.auto).map((x) => x.year));
     const own = ps.map((p) => data.leaves.filter((l) => l.pid === p.id).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)));
     const calc = ps.map((p, i) => E.allocate(p.grants, own[i]));
     const thin = { style: 'thin', color: { argb: 'FF999999' } };
@@ -179,13 +188,12 @@
     const issues = data.issues || [];
     const ys = [...new Set([...data.leaves.map((l) => +l.date.slice(0, 3)), ...issues.map((i) => i.year)])].sort();
     ys.forEach((y, n) => {
-      const pick = (auto) => ps.map((p, i) => own[i].filter((l) => +l.date.slice(0, 3) === y && (keep.has(y) && l.src === undefined) === auto).flatMap((l) => {
+      const cols = ps.map((p, i) => own[i].filter((l) => yearOf(l) === y).flatMap((l) => {
         const x = calc[i].result[l.id], out = x.pieces.map((q) => E.pieceText(q.src, l.date, q.hours));
         if (x.short) out.push(`時數不足${mmdd(l)}差${x.short}`);
         return out;
-      }).concat(auto ? [] : issues.filter((q) => q.pid === p.id && q.year === y).map((q) => q.raw)));
-      block(`${y}年度`, pick(false), colors[n % colors.length]);
-      block(`${y}年度${AUTO}`, pick(true), colors[n % colors.length]);
+      }).concat(issues.filter((q) => q.pid === p.id && q.year === y).map((q) => q.raw)));
+      block(`${y}年度${keep.has(y) ? AUTO : ''}`, cols, colors[n % colors.length]);
     });
     ws.getColumn(1).width = 26;
     for (let c = 2; c <= last; c++) ws.getColumn(c).width = 19;
@@ -213,18 +221,20 @@
     });
 
     // ---- NNN登記
-    regYears(data).filter((y) => keep.has(y)).forEach((y) => {
+    [...keep].sort().forEach((y) => {
       const g = wb.addWorksheet(`${y}登記`, { views: [{ state: 'frozen', xSplit: 1, ySplit: 5 }] });
-      g.getCell('A1').value = `${y}年登記：整天打 0511，只扣2小時打 0511-02。在這裡修改後，要匯入網頁才會重新計算扣哪個月。`;
+      g.getCell('A1').value = `${y}年登記：整天打 0511，只扣2小時打 0511-02。在這裡修改後，要匯入網頁才會重新計算扣哪個月。有括號的是以前就指定好月份的紀錄。`;
       g.getCell('A1').font = { name: '微軟正黑體', size: 12, bold: true };
-      const cols = own.map((ls) => ls.filter((l) => l.src === undefined && +l.date.slice(0, 3) === y).map((l) => mmdd(l) + (l.hours === E.FULL ? '' : `-${E.pad(l.hours)}`)));
+      const cols = ps.map((p, i) => own[i].filter((l) => yearOf(l) === y)
+        .map((l) => (l.src !== undefined ? E.pieceText(l.src, l.date, l.hours) : mmdd(l) + (l.hours === E.FULL ? '' : `-${E.pad(l.hours)}`)))
+        .concat(issues.filter((q) => q.pid === p.id && q.year === y).map((q) => q.raw)));
       g.getRow(3).values = ['姓名', ...names]; paint(g.getRow(3), last, HEAD, true);
       const h = Math.max(20, ...cols.map((c) => c.length + 5));
       for (let i = 0; i < h; i++) {
         const q = g.getRow(6 + i); q.values = [i + 1, ...cols.map((c) => c[i] || null)]; paint(q, last, 'FFFFF2CC');
         for (let c = 2; c <= last; c++) q.getCell(c).numFmt = '@';
       }
-      g.getColumn(1).width = 10; for (let c = 2; c <= last; c++) g.getColumn(c).width = 14;
+      g.getColumn(1).width = 10; for (let c = 2; c <= last; c++) g.getColumn(c).width = 19;
     });
     return wb;
   }
