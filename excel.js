@@ -32,11 +32,22 @@
     return { src, date: `${year}-${E.pad(m)}-${E.pad(d)}`, hours };
   }
 
+  // 說明一格為什麼看不懂
+  function whyBad(t, year) {
+    const s = /^\((\d*)\)/.exec(t);
+    if (!s) return (E.parseInput(t, year).error || '格式不對').replace(/^「.*?」/, '');
+    if (s[1].length === 3) return '括號裡只有年份，少了月份';
+    if (s[1].length !== 5 || +s[1].slice(3) < 1 || +s[1].slice(3) > 12) return '括號裡的年月不對';
+    const x = parsePiece(t, year);
+    if (x && x.hours > E.FULL) return '超過 12 小時';
+    return '日期或時間不對';
+  }
+
   function importWorkbook(wb) {
     const ws = wb.getWorksheet('換休管制表');
     if (!ws) throw new Error('找不到「換休管制表」工作表');
     if (text(ws.getCell('A1')).startsWith(MARK)) throw new Error('這是本系統匯出的檔案，只供查看和列印。要還原資料請用「還原備份」。');
-    const warnings = [], people = [], leaves = [];
+    const warnings = [], people = [], leaves = [], issues = [];
     let nid = 1;
     for (let c = 2; c <= ws.columnCount; c++) {
       const name = text(ws.getCell(2, c));
@@ -61,6 +72,13 @@
     if (!header) throw new Error('找不到登記區（A 欄的「範例」）');
 
     const add = (p, o) => leaves.push(Object.assign({ id: 'l' + nid++, pid: p.id }, o));
+    const issue = (p, cell, sheet, raw, y, near) => {
+      const src = (near.find((n) => n[0] === '(') || '').slice(0, 7);
+      // 只缺月份、而前後筆的年份相同時，拿前後筆的月份當建議，由使用者確認
+      const m = /^\((\d{3})\)(.+)$/.exec(raw);
+      const guess = m && src.slice(1, 4) === m[1] && parsePiece(src + m[2], y) ? src + m[2] : '';
+      issues.push({ id: 'i' + nid++, pid: p.id, cell, sheet, raw, year: y, why: whyBad(raw, y), prev: near[0], next: near[1], guess });
+    };
     let year = 0;
     for (let r = header + 1; r <= ws.rowCount; r++) {
       const a = /^(\d{3})年/.exec(text(ws.getCell(r, 1)));
@@ -72,15 +90,13 @@
         if (isFormula(cell)) continue;
         const t = text(cell);
         if (!t || t === p.name) continue;
-        const at = `${p.name}（${cell.address}）「${t}」`;
+        const bad = () => issue(p, cell.address, ws.name, t, year, [text(ws.getCell(r - 1, p.col)), text(ws.getCell(r + 1, p.col))]);
         if (t[0] === '(') {
           const x = parsePiece(t, year);
-          if (!x) warnings.push(`${at}看不懂，沒有匯入`);
-          else if (x.hours > E.FULL) warnings.push(`${at}超過 12 小時，沒有匯入`);
-          else add(p, x);
+          if (!x || x.hours > E.FULL) bad(); else add(p, x);
         } else {
           const x = E.parseInput(t, year);
-          if (x.error) warnings.push(`${at}看不懂，沒有匯入`); else add(p, x);
+          if (x.error) bad(); else add(p, x);
         }
       }
     }
@@ -91,11 +107,11 @@
         const t = text(s.getCell(r, p.col));
         if (!t) continue;
         const x = E.parseInput(t, +m[1]);
-        if (x.error) warnings.push(`${p.name}（${s.name}）${x.error}`); else add(p, x);
+        if (x.error) issue(p, s.getCell(r, p.col).address, s.name, t, +m[1], [text(s.getCell(r - 1, p.col)), text(s.getCell(r + 1, p.col))]); else add(p, x);
       }
     }
     people.forEach((p) => delete p.col);
-    return { data: { version: 1, people, leaves }, warnings };
+    return { data: { version: 1, people, leaves, issues }, warnings };
   }
 
   function exportWorkbook(ExcelJS, data) {

@@ -4,7 +4,7 @@
   const $ = (id) => document.getElementById(id);
   const TABS = [['reg', '登記'], ['table', '扣時數表'], ['bal', '剩餘時數'], ['grant', '每月時數'], ['people', '人員']];
   const t0 = new Date(), today = { y: t0.getFullYear() - 1911, m: t0.getMonth() + 1 }, NOW = E.ym(today.y, today.m);
-  let db = { version: 1, people: [], leaves: [] }, dirty = 0, lastBackup = '';
+  let db = { version: 1, people: [], leaves: [], issues: [] }, dirty = 0, lastBackup = '';
   let tab = 'reg', year = today.y, who = '', notice = [], storageOk = true;
 
   // ---- 儲存：只在這台電腦的瀏覽器
@@ -18,7 +18,7 @@
     d.leaves.forEach((l) => {
       if (!ids.has(l.pid) || !/^\d{3}-\d\d-\d\d$/.test(l.date) || !(l.hours >= 1 && l.hours <= 12)) throw new Error('備份檔的登記資料有問題');
     });
-    return { version: 1, people: d.people, leaves: d.leaves };
+    return { version: 1, people: d.people, leaves: d.leaves, issues: (Array.isArray(d.issues) ? d.issues : []).filter((i) => ids.has(i.pid)) };
   }
   function load() {
     try {
@@ -193,12 +193,40 @@
       h('td', {}, h('button', { className: 'small', disabled: i === 0, 'aria-label': `${p.name} 往前`, onclick: () => move(i, -1) }, '↑'), ' ', h('button', { className: 'small', disabled: i === db.people.length - 1, 'aria-label': `${p.name} 往後`, onclick: () => move(i, 1) }, '↓')),
       h('td', {}, h('button', { className: 'small del', onclick: async () => {
         if (await ask(`把「${p.name}」整個清掉？\n${mine(p).length} 筆登記和所有時數都會刪除，不能復原。建議先下載備份。`, '清掉')) {
-          db.people = db.people.filter((x) => x !== p); db.leaves = db.leaves.filter((l) => l.pid !== p.id); change();
+          db.people = db.people.filter((x) => x !== p); db.leaves = db.leaves.filter((l) => l.pid !== p.id); db.issues = db.issues.filter((l) => l.pid !== p.id); change();
         }
       } }, '清掉'))));
     return h('div', {}, h('form', { className: 'bar', onsubmit: add }, h('h2', {}, '人員'), name, h('button', { className: 'main' }, '新增')),
       h('p', { className: 'hint' }, '有人調走時在「狀態」打字就好，紀錄會保留、不能再登記。確定不需要紀錄了才按「清掉」。人數沒有上限。'),
       scroll(h('thead', {}, h('tr', {}, ['', '姓名', '狀態', '可用時數', '順序', ''].map((x) => h('th', {}, x)))), h('tbody', {}, rows)));
+  }
+
+  // ---- 待確認：匯入時看不懂的格子
+  const fixes = {}, fixErr = {};
+  function viewIssues() {
+    const rows = db.issues.map((i) => {
+      const p = db.people.find((x) => x.id === i.pid), val = fixes[i.id] ?? (i.guess || i.raw);
+      const close = () => { db.issues = db.issues.filter((x) => x !== i); if (!db.issues.length) tab = 'reg'; };
+      const save = () => {
+        const t = (fixes[i.id] ?? val).trim(), isPiece = t[0] === '(';
+        const x = isPiece ? window.Excel.parsePiece(t, i.year) : E.parseInput(t, i.year);
+        if (!x || x.error || x.hours > E.FULL) { fixErr[i.id] = '還是看不懂，請打成 (11211)1027 或 1027'; render(); return; }
+        db.leaves.push({ id: uid('l'), pid: p.id, date: x.date, hours: x.hours, ...(isPiece ? { src: x.src } : {}) });
+        close();
+        notice = [`已加入 ${p.name} ${x.date.replace(/-/g, '/')} 的 ${x.hours} 小時${isPiece ? `，扣 ${E.yOf(x.src)} 年 ${E.mOf(x.src)} 月` : ''}。`
+          + (isPiece && x.src < NOW - E.WINDOW ? '那個月已超過兩年，不影響現在的可用時數。' : '')];
+        change();
+      };
+      return h('tr', {}, h('td', {}, title(p)), h('td', {}, `${i.sheet} ${i.cell}`), h('td', {}, `${i.year} 年`), h('td', { className: 'short' }, i.raw), h('td', {}, i.why),
+        h('td', {}, `${i.prev || '（空白）'}`, h('br'), `${i.next || '（空白）'}`),
+        h('td', {}, h('input', { className: 'txt wide', value: val, 'aria-label': `${p.name} 修正成`, oninput: (e) => { fixes[i.id] = e.target.value; }, onkeydown: (e) => { if (e.key === 'Enter') save(); } }),
+          i.guess ? h('div', { className: 'hint tight' }, '依前後筆推測，請確認') : null, fixErr[i.id] ? h('div', { className: 'short' }, fixErr[i.id]) : null),
+        h('td', {}, h('button', { className: 'small main', onclick: save }, '加入'), ' ', h('button', { className: 'small', onclick: async () => {
+          if (await ask(`略過 ${p.name} 的「${i.raw}」？這筆不會算進時數。`, '略過')) { close(); notice = []; change(); }
+        } }, '略過')));
+    });
+    return h('div', {}, h('div', { className: 'bar' }, h('h2', {}, '待確認'), h('p', { className: 'hint' }, '這些格子匯入時看不懂，還沒有算進時數。改好按「加入」；不需要的按「略過」。')),
+      scroll(h('thead', {}, h('tr', {}, ['姓名', '位置', '休假年度', '原本內容', '問題', '前一筆／後一筆', '修正成', ''].map((x) => h('th', {}, x)))), h('tbody', {}, rows)));
   }
 
   function viewEmpty() {
@@ -218,9 +246,10 @@
   }
   function render() {
     $('year').textContent = `${year} 年`;
-    $('tabs').replaceChildren(...TABS.map(([k, t]) => h('button', { role: 'tab', 'aria-selected': String(k === tab), onclick: () => { tab = k; notice = []; regMsg = []; render(); } }, t)));
+    if (tab === 'issues' && !db.issues.length) tab = 'reg';
+    $('tabs').replaceChildren(...TABS.concat(db.issues.length ? [['issues', `待確認 (${db.issues.length})`]] : []).map(([k, t]) => h('button', { role: 'tab', 'aria-selected': String(k === tab), onclick: () => { tab = k; notice = []; regMsg = []; render(); } }, t)));
     const old = document.querySelector('.scroll,.people'), pos = old && [old.scrollLeft, old.scrollTop];
-    const v = db.people.length ? { reg: viewReg, table: viewTable, bal: viewBal, grant: viewGrant, people: viewPeople }[tab]() : viewEmpty();
+    const v = db.people.length ? { reg: viewReg, table: viewTable, bal: viewBal, grant: viewGrant, people: viewPeople, issues: viewIssues }[tab]() : viewEmpty();
     $('view').replaceChildren(...(notice.length ? [h('div', { className: 'msg warn', role: 'status' }, notice.join('\n'))] : []), v);
     const now = document.querySelector('.scroll,.people');
     if (pos && now && $('view').dataset.tab === tab) { now.scrollLeft = pos[0]; now.scrollTop = pos[1]; }
@@ -259,8 +288,8 @@
       const r = window.Excel.importWorkbook(wb); notice = [];
       if (!(await replaceOk())) return render();
       db = checkDb(r.data); who = '';
-      notice = [`匯入完成：${db.people.length} 人、${db.leaves.length} 筆登記。`, ...(r.warnings.length ? [`有 ${r.warnings.length} 筆要自己確認：`, ...r.warnings.slice(0, 20)] : [])];
-      tab = 'reg'; change();
+      notice = [`匯入完成：${db.people.length} 人、${db.leaves.length} 筆登記。`, ...(db.issues.length ? [`有 ${db.issues.length} 筆看不懂，列在下面，請確認。`] : []), ...r.warnings];
+      tab = db.issues.length ? 'issues' : 'reg'; change();
     } catch (e) { fail(new Error('匯入失敗：' + e.message)); }
   };
   $('fJson').onchange = async (ev) => {
