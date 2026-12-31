@@ -5,6 +5,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Microsoft Jhe
 button,input{font:inherit;color:inherit}
 button{border:1px solid var(--line);background:var(--card);border-radius:6px;padding:6px 12px;cursor:pointer;white-space:nowrap}
 button:hover{border-color:var(--main)}
+button:disabled{opacity:.45;cursor:not-allowed}
 button.main{background:var(--main);border-color:var(--main);color:#fff}
 :focus-visible{outline:3px solid #6bb38f;outline-offset:1px}
 header{background:var(--card);border-bottom:1px solid var(--line);padding:10px 20px;display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center}
@@ -46,6 +47,7 @@ td.in{padding:0;background:var(--input)}td.in input{width:5.5em;border:0;backgro
 .bar .hint{margin:0}
 td input.txt{border:1px solid var(--line);border-radius:4px;padding:4px 8px;width:9em}
 td input.wide{width:13em}.hint.tight{margin:2px 0 0}
+tr.wrong td{background:var(--badbg)}.row.between{justify-content:space-between;align-items:center;white-space:normal}.row.line{border-top:1px solid #f3c1bc;padding:4px 0;margin-top:4px}
 td.left{font-weight:700}td.short+td{vertical-align:top}
 td.pick input{width:20px;height:20px;vertical-align:-4px}tr.off td{color:var(--sub)}
 button.small{padding:2px 8px;font-size:14px}button.del{color:var(--bad)}
@@ -57,7 +59,7 @@ select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--
 @media(max-width:760px){
 body{padding-bottom:calc(64px + env(safe-area-inset-bottom))}.blank{padding-bottom:0}
 header{position:sticky;top:0;z-index:20;padding:8px 12px;gap:8px;flex-wrap:wrap}
-h1{font-size:18px}.year{margin-left:auto;gap:2px}.year output{min-width:4em}
+h1{font-size:18px}body:not(.blank) h1{display:none}#bUndo{min-width:44px;margin-right:auto}#bUndo span{display:none}.year{gap:2px}.year output{min-width:4em}
 button{min-height:44px}.year button{min-width:44px}
 #bMenu{display:block}
 .files{display:none;margin:0;width:100%;flex-direction:column;align-items:stretch}.files.open{display:flex}
@@ -80,6 +82,7 @@ td.in input{width:100%;min-width:5em;min-height:44px;font-size:17px}
 .cards button.small{min-width:52px}
 .cards td.pick{position:absolute;right:12px;top:8px}.cards tr{position:relative}.cards td.pick::before{display:none}
 .cards td:first-child{font-weight:700;justify-content:flex-start}.cards td:first-child::before{display:none}
+.cards tr.wrong{background:var(--badbg)}
 .cards .txt,.cards .txt.wide{width:60%;min-height:44px}
 dialog{width:calc(100vw - 32px);max-width:460px;padding:16px;max-height:calc(100dvh - 32px);overflow:auto}dialog .row{flex-wrap:wrap}dialog .row button{flex:1 1 auto}
 #xYears{grid-template-columns:1fr}#xYears label{padding:6px 0}

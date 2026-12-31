@@ -32,7 +32,21 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
     try { localStorage.setItem(KEY, JSON.stringify({ db, dirty, lastBackup })); storageOk = true; }
     catch (e) { storageOk = false; }
   }
-  function change() { dirty++; store(); render(); }
+  // 復原：每次變動前的資料留一份（只在這次開啟期間有效，換檔後清空）
+  const undoStack = []; let snap = '';
+  const pack = () => JSON.stringify({ people: db.people, leaves: db.leaves, issues: db.issues });
+  const resetUndo = () => { undoStack.length = 0; snap = pack(); };
+  function track(what) {
+    const now = pack(); if (now === snap) return;
+    undoStack.push({ data: snap, what }); if (undoStack.length > 50) undoStack.shift();
+    snap = now;
+  }
+  function change(what) { track(what || '上一次修改'); dirty++; store(); render(); }
+  function undo() {
+    const u = undoStack.pop(); if (!u) return;
+    Object.assign(db, JSON.parse(u.data)); snap = u.data; dirty++; store();
+    regMsg = []; refresh(); notice = [`已復原：${u.what}`]; render();
+  }
 
   // ---- 匯出用的底稿（匯入的原檔），檔案較大所以放 IndexedDB
   const idb = (mode, fn) => new Promise((ok, no) => {
@@ -132,7 +146,7 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
         const l = { id: uid('l'), pid: p.id, date: x.date, hours: x.hours }; db.leaves.push(l); added.push(l);
       });
       regMsg = bad; draft = rest.join(' '); if (!bad.length) hrs = '';
-      if (added.length) change(); else render();
+      notice = []; if (added.length) change(`登記 ${p.name} ${added.length} 筆`); else render();
       focusEntry();
     };
     const rows = mine(p).filter((l) => +l.date.slice(0, 3) === year).sort(byDate);
@@ -144,8 +158,9 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
           ? r.pieces.map((q) => h('div', {}, E.pieceText(q.src, l.date, q.hours), q.before === undefined ? null : h('div', { className: 'hint tight' }, `還沒扣 ${q.before} → 剩 ${q.before - q.hours}`))).concat(r.short ? [h('div', {}, `時數不足，還差 ${r.short} 小時`)] : [])
           : srcText(r, l.date)),
         phone.matches ? null : [h('td', {}, before(r)), h('td', { className: 'left' }, after(r))],
-        h('td', {}, h('button', { className: 'small del', onclick: async () => {
-          if (await ask(`刪除 ${title(p)} ${l.date.slice(4).replace('-', '/')} 的 ${l.hours} 小時？`, '刪除')) { db.leaves = db.leaves.filter((x) => x.id !== l.id); regMsg = []; change(); }
+        h('td', {}, h('button', { className: 'small del', onclick: () => {
+          const what = `刪除 ${p.name} ${l.date.slice(4).replace('-', '/')} 的換休`;
+          db.leaves = db.leaves.filter((x) => x.id !== l.id); regMsg = []; notice = [`已${what}。按錯了可以按「復原」。`]; change(what);
         } }, '刪除')));
     });
     // 手機數字鍵盤沒有「-」，時數改用選的
@@ -208,7 +223,7 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
       const k = E.ym(year, m + 1);
       return h('td', { className: 'in' }, h('input', {
         value: p.grants[k] === undefined ? '' : String(p.grants[k]), inputMode: 'numeric', id: `g${m}_${c}`, 'aria-label': `${p.name} ${year}年${m + 1}月`,
-        onchange: (e) => { const ok = set(p, k, e.target.value); e.target.classList.toggle('bad', !ok); if (ok) { dirty++; store(); status(); } },
+        onchange: (e) => { const ok = set(p, k, e.target.value); e.target.classList.toggle('bad', !ok); if (ok) { track(`修改 ${p.name} ${year}年${m + 1}月時數`); dirty++; store(); status(); } },
         onkeydown: (e) => {
           const d = { Enter: [1, 0], ArrowDown: [1, 0], ArrowUp: [-1, 0] }[e.key]; if (!d) return;
           e.preventDefault(); const x = $(`g${m + d[0]}_${c}`); if (x) { x.focus(); x.select(); }
@@ -218,7 +233,7 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
           if (g.length === 1 && g[0].length === 1) return;
           e.preventDefault(); let bad = 0;
           g.forEach((r, i) => r.forEach((t, j) => { const q = ps[c + j]; if (q && m + i < 12 && !set(q, E.ym(year, m + 1 + i), t)) bad++; }));
-          notice = bad ? [`有 ${bad} 格不是 0～999 的整數，沒有貼上`] : []; change();
+          notice = bad ? [`有 ${bad} 格不是 0～999 的整數，沒有貼上`] : []; change('貼上每月時數');
         },
       }));
     })));
@@ -231,17 +246,17 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
     const add = (e) => {
       e.preventDefault(); const n = name.value.trim(); if (!n) return;
       if (db.people.some((p) => p.name === n)) { notice = [`已經有「${n}」了`]; render(); return; }
-      db.people.push({ id: uid('p'), name: n, status: '', grants: {} }); notice = []; change(); $('newName').focus();
+      db.people.push({ id: uid('p'), name: n, status: '', grants: {} }); notice = []; change(`新增 ${n}`); $('newName').focus();
     };
-    const move = (i, d) => { const a = db.people; [a[i], a[i + d]] = [a[i + d], a[i]]; change(); };
+    const move = (i, d) => { const a = db.people; [a[i], a[i + d]] = [a[i + d], a[i]]; change('調整順序'); };
     const rows = db.people.map((p, i) => h('tr', { className: p.status ? 'gone' : '' }, h('td', {}, String(i + 1)),
-      h('td', { 'data-label': '姓名' }, h('input', { className: 'txt', value: p.name, 'aria-label': '姓名', onchange: (e) => { const v = e.target.value.trim(); if (v) p.name = v; change(); } })),
-      h('td', { 'data-label': '狀態' }, h('input', { className: 'txt', value: p.status, placeholder: '例如：調走', 'aria-label': `${p.name} 狀態`, onchange: (e) => { p.status = e.target.value.trim(); change(); } })),
+      h('td', { 'data-label': '姓名' }, h('input', { className: 'txt', value: p.name, 'aria-label': '姓名', onchange: (e) => { const v = e.target.value.trim(); if (v) p.name = v; change('修改姓名'); } })),
+      h('td', { 'data-label': '狀態' }, h('input', { className: 'txt', value: p.status, placeholder: '例如：調走', 'aria-label': `${p.name} 狀態`, onchange: (e) => { p.status = e.target.value.trim(); change(`修改 ${p.name} 的狀態`); } })),
       h('td', { 'data-label': '可用時數' }, String(E.summary(calc(p).bal, refMonth()).usable)),
       h('td', {}, h('button', { className: 'small', disabled: i === 0, 'aria-label': `${p.name} 往前`, onclick: () => move(i, -1) }, '↑'), ' ', h('button', { className: 'small', disabled: i === db.people.length - 1, 'aria-label': `${p.name} 往後`, onclick: () => move(i, 1) }, '↓')),
       h('td', {}, h('button', { className: 'small del', onclick: async () => {
-        if (await ask(`把「${p.name}」整個清掉？\n${mine(p).length} 筆登記和所有時數都會刪除，不能復原。建議先下載備份。`, '清掉')) {
-          db.people = db.people.filter((x) => x !== p); db.leaves = db.leaves.filter((l) => l.pid !== p.id); db.issues = db.issues.filter((l) => l.pid !== p.id); change();
+        if (await ask(`把「${p.name}」整個清掉？\n${mine(p).length} 筆登記和所有時數都會刪除，按錯了要馬上按「復原」，關掉網頁就救不回來。`, '清掉')) {
+          db.people = db.people.filter((x) => x !== p); db.leaves = db.leaves.filter((l) => l.pid !== p.id); db.issues = db.issues.filter((l) => l.pid !== p.id); change(`清掉 ${p.name}`);
         }
       } }, '清掉'))));
     return h('div', {}, h('form', { className: 'bar', onsubmit: add }, h('h2', {}, '人員'), name, h('button', { className: 'main' }, '新增')),
@@ -270,7 +285,7 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
         h('td', { 'data-label': '修正成' }, h('input', { className: 'txt wide', value: val, 'aria-label': `${p.name} 修正成`, oninput: (e) => { fixes[i.id] = e.target.value; }, onkeydown: (e) => { if (e.key === 'Enter') save(); } }),
           i.guess ? h('div', { className: 'hint tight' }, '依前後筆推測，請確認') : null, fixErr[i.id] ? h('div', { className: 'short' }, fixErr[i.id]) : null),
         h('td', {}, h('button', { className: 'small main', onclick: save }, '加入'), ' ', h('button', { className: 'small', onclick: async () => {
-          if (await ask(`略過 ${p.name} 的「${i.raw}」？這筆不會算進時數。`, '略過')) { close(); notice = []; change(); }
+          if (await ask(`略過 ${p.name} 的「${i.raw}」？這筆不會算進時數。`, '略過')) { close(); notice = []; change('略過待確認'); }
         } }, '略過')));
     });
     return h('div', {}, h('div', { className: 'bar' }, h('h2', {}, '待確認'), h('p', { className: 'hint' }, '這些格子匯入時看不懂，還沒有算進時數。改好按「加入」；不需要的按「略過」。')),
@@ -278,11 +293,34 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
   }
 
   // ---- 匯入預定表：列出換休，確認後才登記
+  // 資料變動後重新核對，並保留已經勾選、改過的內容
+  function refresh() {
+    if (plan) {
+      const old = new Map(plan.rows.map((r) => [r.name + r.date, r]));
+      openPlan(plan.source); plan.rows.forEach((r) => { const o = old.get(r.name + r.date); if (o && !r.why && !o.why) { r.on = o.on; r.hours = o.hours; } });
+    }
+    if (ot) {
+      const a = new Map(ot.miss.map((x) => [x.p.id + x.date, x.on])), b = new Map(ot.grants.map((x) => [x.p.id, x]));
+      openOt(ot.source); ot.miss.forEach((x) => { x.on = a.get(x.p.id + x.date) ?? x.on; });
+      ot.grants.forEach((x) => { const o = b.get(x.p.id); if (o && o.cur === x.cur) x.on = o.on; });
+    }
+  }
+  // 網頁有登記、匯入的表上沒有：紅底列出，可以一鍵刪除
+  function extraBox(list, where) {
+    if (!list.length) return null;
+    const md = (d) => d.slice(4).replace('-', '/');
+    const del = (ls, what) => { const ids = new Set(ls.map((x) => x.l.id)); db.leaves = db.leaves.filter((l) => !ids.has(l.id)); track(what); refresh(); notice = [`已${what}。按錯了可以按「復原」。`]; dirty++; store(); render(); };
+    return h('div', { className: 'msg' }, h('div', { className: 'row between' }, h('b', {}, `網頁有登記，但${where}沒有（${list.length} 筆）`),
+      list.length > 1 ? h('button', { className: 'small del', onclick: () => del(list, `刪除 ${list.length} 筆換休`) }, `全部刪除 ${list.length} 筆`) : null),
+    list.map((x) => h('div', { className: 'row between line' }, h('span', {}, `${title(x.p)}　${md(x.l.date)}　${x.l.hours} 小時`),
+      h('button', { className: 'small del', 'aria-label': `刪除 ${x.p.name} ${md(x.l.date)}`, onclick: () => del([x], `刪除 ${x.p.name} ${md(x.l.date)} 的換休`) }, '刪除'))));
+  }
   let plan = null;
   const onDay = (pid, date) => db.leaves.filter((l) => l.pid === pid && l.date === date);
-  function openPlan({ months, list }) {
+  function openPlan(source) {
+    const { months, list } = source;
     const find = (n) => db.people.find((p) => p.name.replace(/\s/g, '') === n);
-    plan = { months, rows: list.map((x) => {
+    plan = { source, months, rows: list.map((x) => {
       const p = find(x.name), had = p ? onDay(p.id, x.date).reduce((a, l) => a + l.hours, 0) : 0;
       const why = !p ? '換休檔沒有這個人' : had ? `已登記 ${had} 小時` : p.status ? `已標示「${p.status}」` : '';
       return { ...x, p, why, hours: 12, on: !why };
@@ -290,7 +328,7 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
     // 網頁已登記、但預定表上沒有的，提醒可能是預定表改過
     plan.extra = db.people.flatMap((p) => db.leaves.filter((l) => l.pid === p.id
       && months.some(([y, m]) => l.date.startsWith(`${y}-${E.pad(m)}-`)) && !plan.rows.some((r) => r.p === p && r.date === l.date))
-      .map((l) => `${p.name} ${l.date.slice(4).replace('-', '/')}`));
+      .map((l) => ({ p, l })));
     tab = 'plan'; notice = [];
   }
   function viewPlan() {
@@ -314,20 +352,21 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
     const back = () => { plan = null; tab = 'reg'; };
     const go = () => {
       pick.forEach((r) => db.leaves.push({ id: uid('l'), pid: r.p.id, date: r.date, hours: r.hours }));
-      year = plan.months[0][0]; back(); tab = 'table'; notice = [`已登記 ${pick.length} 筆換休。`]; change(); window.scrollTo(0, 0);
+      year = plan.months[0][0]; back(); tab = 'table'; notice = [`已登記 ${pick.length} 筆換休。`]; change(`從預定表登記 ${pick.length} 筆`); window.scrollTo(0, 0);
     };
     return h('div', {}, h('div', { className: 'bar' }, h('h2', {}, `${plan.months.map(([y, m]) => `${y} 年 ${m} 月`).join('、')}預定表的換休`),
       h('button', { className: 'main', disabled: !pick.length, onclick: go }, `登記勾選的 ${pick.length} 筆`), h('button', { onclick: () => { back(); render(); } }, '取消')),
     h('p', { className: 'hint' }, '預定表沒有寫時數，先都當整天 12 小時，不是整天的請改。已經登記過的會自動跳過。「還沒扣」是扣這一筆之前，那個月剩下的時數。'),
-    plan.extra.length ? h('div', { className: 'msg warn' }, `這幾筆網頁有登記，但預定表上沒有換休，請確認是不是改過：${plan.extra.join('、')}`) : null,
+    extraBox(plan.extra, '預定表上'),
     rows.length ? cards(h('thead', {}, h('tr', {}, ['姓名', '登記', '日期', '預定表', '時數', '扣哪個月', '還沒扣', '扣完剩'].map((t) => h('th', {}, t)))), h('tbody', {}, rows)) : h('p', {}, '這份預定表沒有換休。'));
   }
 
   // ---- 匯入超勤報表：帶入當月時數，並核對補休
   let ot = null;
-  function openOt({ ym: [y, m], rows }) {
+  function openOt(source) {
+    const { ym: [y, m], rows } = source;
     const key = E.ym(y, m), pre = `${y}-${E.pad(m)}-`, find = (n) => db.people.find((p) => p.name.replace(/\s/g, '') === n);
-    ot = { y, m, key, unknown: rows.filter((r) => !find(r.name)).map((r) => r.name), grants: [], miss: [], notes: [] };
+    ot = { source, extra: [], y, m, key, unknown: rows.filter((r) => !find(r.name)).map((r) => r.name), grants: [], miss: [], notes: [] };
     rows.forEach((r) => {
       const p = find(r.name); if (!p) return;
       const cur = p.grants[key]; ot.grants.push({ p, cur, left: r.left, on: (cur || 0) !== r.left || cur === undefined });
@@ -335,9 +374,9 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
       const each = r.days.length && r.hours / r.days.length <= 12 && Number.isInteger(r.hours / r.days.length) ? r.hours / r.days.length : 12;
       const miss = r.days.filter((d) => !mineDays.has(d)), extra = [...mineDays].filter((d) => !r.days.includes(d));
       miss.forEach((d) => ot.miss.push({ p, date: pre + E.pad(d), hours: each, on: false }));
-      if (extra.length) ot.notes.push(`${p.name}：網頁有登記 ${extra.map((d) => `${m}/${d}`).join('、')}，報表的補休沒有`);
+      ls.filter((l) => extra.includes(+l.date.slice(-2))).forEach((l) => ot.extra.push({ p, l }));
       const sum = ls.reduce((a, l) => a + l.hours, 0);
-      if (!miss.length && !extra.length && sum !== r.hours) ot.notes.push(`${p.name}：日期相同，但時數不同（網頁 ${sum}、報表 ${r.hours}）`);
+      if (!miss.length && !extra.length && sum !== r.hours) ot.notes.push(`${p.name}：日期相同，但時數不同（網頁 ${sum}、報表 ${r.hours}），請到「登記」修改`);
     });
     tab = 'ot'; notice = [];
   }
@@ -348,17 +387,18 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
     const go = () => {
       g.forEach((x) => { x.p.grants[ot.key] = x.left; });
       q.forEach((x) => db.leaves.push({ id: uid('l'), pid: x.p.id, date: x.date, hours: x.hours }));
-      notice = [`已帶入 ${g.length} 人的 ${ot.y} 年 ${ot.m} 月時數${q.length ? `，並補登 ${q.length} 筆換休` : ''}。`]; year = ot.y; back(); tab = q.length ? 'table' : 'grant'; change(); window.scrollTo(0, 0);
+      notice = [`已帶入 ${g.length} 人的 ${ot.y} 年 ${ot.m} 月時數${q.length ? `，並補登 ${q.length} 筆換休` : ''}。`]; year = ot.y; back(); tab = q.length ? 'table' : 'grant'; change('帶入超勤報表'); window.scrollTo(0, 0);
     };
-    const ok = !ot.miss.length && !ot.notes.length;
+    const ok = !ot.miss.length && !ot.notes.length && !ot.extra.length;
     return h('div', {}, h('div', { className: 'bar' }, h('h2', {}, `${ot.y} 年 ${ot.m} 月超勤報表`),
-      h('button', { className: 'main', disabled: !g.length && !q.length, onclick: go }, q.length ? `帶入 ${g.length} 人時數、補登 ${q.length} 筆` : `帶入 ${g.length} 人的時數`), h('button', { onclick: () => { back(); render(); } }, '取消')),
+      h('button', { className: 'main', disabled: !g.length && !q.length, onclick: go }, !g.length && !q.length ? '沒有要帶入的' : q.length ? `帶入 ${g.length} 人時數、補登 ${q.length} 筆` : `帶入 ${g.length} 人的時數`), h('button', { onclick: () => { back(); render(); } }, '取消')),
     ot.unknown.length ? h('div', { className: 'msg warn' }, `換休檔沒有這些人，略過：${ot.unknown.join('、')}`) : null,
     h('h3', {}, '補休核對'),
     ok ? h('p', {}, '報表的補休和網頁登記的換休完全一致。') : null,
-    ot.notes.length ? h('div', { className: 'msg warn' }, ot.notes.join('\n')) : null,
-    ot.miss.length ? [h('p', { className: 'hint' }, `報表有補休、網頁沒登記的 ${ot.miss.length} 筆。確認是漏登的就打勾，會一起補登。`),
-      cards(h('thead', {}, h('tr', {}, ['姓名', '補登', '日期', '時數'].map((t) => h('th', {}, t)))), h('tbody', {}, ot.miss.map((x) => h('tr', {}, h('td', {}, title(x.p)), box(x, `補登 ${x.p.name} ${x.date}`), h('td', { 'data-label': '日期' }, x.date.slice(4).replace('-', '/')), h('td', { 'data-label': '時數' }, String(x.hours))))))] : null,
+    extraBox(ot.extra, '報表的補休'),
+    ot.notes.length ? h('div', { className: 'msg' }, ot.notes.join('\n')) : null,
+    ot.miss.length ? [h('div', { className: 'msg' }, h('b', {}, `報表有補休，但網頁沒登記（${ot.miss.length} 筆）`), h('div', {}, '確認是漏登的就打勾，會一起補登。')),
+      cards(h('thead', {}, h('tr', {}, ['姓名', '補登', '日期', '時數'].map((t) => h('th', {}, t)))), h('tbody', {}, ot.miss.map((x) => h('tr', { className: 'wrong' }, h('td', {}, title(x.p)), box(x, `補登 ${x.p.name} ${x.date}`), h('td', { 'data-label': '日期' }, x.date.slice(4).replace('-', '/')), h('td', { 'data-label': '時數' }, String(x.hours))))))] : null,
     h('h3', {}, '當月可換休時數'),
     h('p', { className: 'hint' }, diff.length ? `報表的「超勤未請領時數」就是當月可換休時數。有 ${diff.length} 人和網頁不同，打勾的會帶入。` : `${ot.grants.length} 人都和網頁一樣，不用帶入。`),
     diff.length ? cards(h('thead', {}, h('tr', {}, ['姓名', '帶入', '網頁原本', '報表'].map((t) => h('th', {}, t)))), h('tbody', {}, diff.map((x) => h('tr', { className: x.on ? '' : 'off' }, h('td', {}, title(x.p)), box(x, `帶入 ${x.p.name}`),
@@ -374,6 +414,8 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
   }
 
   function status() {
+    $('bUndo').disabled = !undoStack.length; $('bUndo').hidden = !db.people.length;
+    $('bUndo').title = undoStack.length ? `復原：${undoStack[undoStack.length - 1].what}（Ctrl+Z）` : '沒有可以復原的';
     const s = $('saved'); s.className = '';
     if (!storageOk) { s.textContent = '無法存到瀏覽器，請馬上下載備份'; s.className = 'due'; }
     else if (!db.people.length) s.textContent = '';
@@ -417,7 +459,7 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
     if (!a) return;
     if (dirty && a !== 'alt') { await backup(); notice = ['備份已下載。確認檔案有存好，再按一次「關閉檔案」。']; render(); return; }
     try { localStorage.removeItem(KEY); } catch (e) { /* 無法存取時本來就沒有存檔 */ }
-    setTpl(null);     plan = ot = null; load(); tab = 'reg'; year = today.y; who = ''; draft = ''; regMsg = []; notice = ['已關閉。可以匯入新的檔案了。']; render();
+    setTpl(null);     plan = ot = null; load(); resetUndo(); tab = 'reg'; year = today.y; who = ''; draft = ''; regMsg = []; notice = ['已關閉。可以匯入新的檔案了。']; render();
   };
   $('bBackup').onclick = () => backup();
   async function backup() {
@@ -469,7 +511,7 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
       db = checkDb({ ...r.data, keepYears: db.keepYears }); who = '';
       notice = [`匯入完成：${db.people.length} 人、${db.leaves.length} 筆登記。`, ...(db.issues.length ? [`有 ${db.issues.length} 筆看不懂，列在下面，請確認。`] : []), ...r.warnings];
       await setTpl(window.Excel.usable(wb) ? { name: f.name, buffer } : null);
-      tab = db.issues.length ? 'issues' : 'reg'; change();
+      tab = db.issues.length ? 'issues' : 'reg'; resetUndo(); change();
     } catch (e) { fail(new Error('匯入失敗：' + e.message)); }
   };
   $('bMonth').onclick = () => {
@@ -504,11 +546,15 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
       const raw = JSON.parse(await f.text()), d = checkDb(raw);
       if (!(await replaceOk())) return;
       db = d; who = ''; dirty = 0; lastBackup = ''; notice = [`還原完成：${db.people.length} 人、${db.leaves.length} 筆登記。`];
-      await setTpl(raw.template ? { name: String(raw.template.name), buffer: fromB64(raw.template.data) } : null); store(); render();
+      await setTpl(raw.template ? { name: String(raw.template.name), buffer: fromB64(raw.template.data) } : null); resetUndo(); store(); render();
     } catch (e) { fail(new Error('還原失敗：' + e.message)); }
   };
   // 同一瀏覽器開兩個分頁時，以最後存的為準
-  window.addEventListener('storage', (e) => { if (e.key === KEY) { load(); render(); } });
+  window.addEventListener('storage', (e) => { if (e.key === KEY) { plan = ot = null; load(); resetUndo(); render(); } });
 
-  load(); render();
+  $('bUndo').onclick = undo;
+  document.addEventListener('keydown', (e) => { // 正在打字時讓輸入框自己復原
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !/^(INPUT|SELECT)$/.test(document.activeElement.tagName) && !document.querySelector('dialog[open]')) { e.preventDefault(); undo(); }
+  });
+  load(); resetUndo(); render();
 })();

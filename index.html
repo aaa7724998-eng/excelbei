@@ -8,12 +8,13 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <title>換休登記</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css?v=ad0b138c40">
+<link rel="stylesheet" href="style.css?v=6ecf68765e">
 </head>
 <body>
 <header>
   <h1>換休登記</h1>
   <div class="year"><button id="yPrev" aria-label="前一年">‹</button><output id="year"></output><button id="yNext" aria-label="後一年">›</button></div>
+  <button id="bUndo" title="復原上一動（Ctrl+Z）">↶<span> 復原</span></button>
   <nav id="tabs" role="tablist"></nav>
   <button id="bMenu" aria-expanded="false" aria-controls="files">檔案</button>
   <div class="files" id="files">
@@ -43,6 +44,6 @@
 <noscript>這個網頁需要開啟 JavaScript。</noscript>
 <script src="engine.js?v=1dfdc2a5a7"></script>
 <script src="excel.js?v=75bc5e4d14"></script>
-<script src="app.js?v=d8008af646"></script>
+<script src="app.js?v=1fc3ac62fe"></script>
 </body>
 </html>
