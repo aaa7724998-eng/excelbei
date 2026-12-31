@@ -156,7 +156,7 @@
       const u = (t) => ({ font: { name: F, size: 14, underline: true }, text: ` ${t} ` }), n = (t) => ({ font: { name: F, size: 14 }, text: t });
       ['A1:H3', 'A4:H8', 'A9:H9', 'A30:H33', 'A34:H35'].forEach((q) => s.mergeCells(q));
       Object.assign(s.getCell('A1'), { value: `${org.bureau}未報超勤時數換補休申請書`, font: { name: F, size: 18 }, alignment: a({ vertical: 'top' }) });
-      Object.assign(s.getCell('A4'), { alignment: { horizontal: 'left', vertical: 'middle', wrapText: true }, font: { name: F, size: 14 }, value: { richText: [n('     本人係第'), u(org.brigade), n('大隊'), u(org.team), n('分隊  職稱'), u(x.title || '      '), n('姓名 ___________ ，因'), n(`${E.yOf(src)}年`), u(E.mOf(src)), n('月尚餘未報超勤時數共'), u(x.before), n('小時，因補休期限將屆，擬申請於本'), n(`(${y})年`), u(m), n('月申請換休共'), u(x.before), n('時 (如附日曆表)，懇請鈞長核淮。')] } });
+      Object.assign(s.getCell('A4'), { alignment: { horizontal: 'left', vertical: 'middle', wrapText: true }, font: { name: F, size: 14 }, value: { richText: [n('     本人係第'), u(org.brigade), n('大隊'), u(org.team), n('分隊  職稱'), u(x.title || '      '), n('姓名 ___________ ，因'), n(`${E.yOf(src)}年`), u(E.mOf(src)), n('月尚餘未報超勤時數共'), u(x.before), n('小時，因補休期限將屆，擬申請於本'), n(`(${y})年`), u(m), n('月申請換休共'), u(x.before), n('時 (如附日曆表)，懇請鈞長核准。')] } });
       Object.assign(s.getCell('A9'), { value: `${y} 年 ${E.pad(m)} 月`, font: { name: F, size: 11 }, alignment: a() });
       for (let w = 0; w < 5; w++) for (let k = 0; k < 4; k++) for (let c = 1; c <= 8; c++) {
         const d = w * 7 + c - 1, o = x.ok.find((q) => q.day === d), z = x.no.find((q) => q.day === d), t = s.getCell(10 + w * 4 + k, c);
