@@ -26,6 +26,11 @@ assert.strictEqual(r.result.a.short, 0); assert.strictEqual(r.result.b.short, 12
 r = E.allocate({ [E.ym(115, 1)]: 12, [E.ym(115, 2)]: 24 }, [L('late', '116-03-01'), L('early', '116-02-01'), L('old', '115-12-01', 12, E.ym(115, 2))]);
 assert.strictEqual(r.result.early.pieces[0].src, E.ym(115, 1)); assert.strictEqual(r.result.late.pieces[0].src, E.ym(115, 2));
 assert.deepStrictEqual(E.summary({ [E.ym(113, 12)]: 3, [E.ym(114, 1)]: 5, [E.ym(115, 1)]: 7, [E.ym(116, 2)]: 9 }, E.ym(116, 1)), { usable: 12, expiring: 5, archived: 3 });
+// 封存申請：准是當月扣到滿兩年那個月的，駁排在上班日、避開換休日、零頭放最後
+const sl = E.seal({ [E.ym(114, 1)]: 50, [E.ym(114, 2)]: 9 }, [L('a', '115-12-01'), L('b', '116-01-05')], E.ym(116, 1), [20, 5, 3, 9, 10]);
+assert.deepStrictEqual([sl.before, sl.used, sl.rest, sl.lack], [38, 12, 26, 0]);
+assert.deepStrictEqual(sl.ok, [{ day: 5, hours: 12 }]); assert.deepStrictEqual(sl.no, [{ day: 3, hours: 12 }, { day: 9, hours: 12 }, { day: 10, hours: 2 }]);
+assert.strictEqual(E.seal({ [E.ym(114, 1)]: 30 }, [], E.ym(116, 1), [1]).lack, 18);
 assert.strictEqual(X.parsePiece('(11303)03/20', 115).date, '115-03-20');
 assert.strictEqual(X.parsePiece('(11201)622', 112).date, '112-06-22');
 
@@ -52,14 +57,14 @@ assert.strictEqual(X.parsePiece('(11201)622', 112).date, '112-06-22');
   const rw = new ExcelJS.Workbook(), rs = rw.addWorksheet('Table 1');
   rs.getCell('C1').value = '某分隊116年2月預定表'; rs.getRow(2).values = ['日期', '姓名', '甲', '乙 ', '丙'];
   rs.getRow(3).values = ['1', '一', '換休3', 'V1']; rs.getRow(4).values = [28, '日', '休假', '換休']; rs.getRow(5).values = ['30', '二', '換休'];
-  assert.deepStrictEqual(X.parseRoster(rw), { months: [[116, 2]], list: [{ name: '甲', date: '116-02-01', raw: '換休3' }, { name: '乙', date: '116-02-28', raw: '換休' }] });
+  assert.deepStrictEqual(X.parseRoster(rw), { months: [[116, 2]], duty: { [E.ym(116, 2)]: { '丙': [1, 28] } }, org: null, list: [{ name: '甲', date: '116-02-01', raw: '換休3' }, { name: '乙', date: '116-02-28', raw: '換休' }] });
   assert.throws(() => X.importWorkbook(rw), /匯入預定表/);
   // 超勤報表：只取姓名第一行，不帶出身分證字號
   const ow = new ExcelJS.Workbook(), os = ow.addWorksheet('W'); os.getCell('A1').value = '某分隊116年1月加班費印領清冊';
   os.getRow(2).values = ['職稱', '姓名及\n身分證字號', '補休\nF', '超勤未請領\n時數 I-J'];
   os.getRow(3).values = ['隊員', '甲\nA000000000', '10,20', '35']; os.getRow(4).values = ['', '', 24]; os.mergeCells('B3:B4'); os.mergeCells('D3:D4');
   os.getRow(5).values = ['隊員', '乙\nB000000000', '', '']; os.mergeCells('B5:B6'); os.getRow(9).values = ['製表', '', '分隊長'];
-  assert.deepStrictEqual(X.parseOvertime(ow), { ym: [116, 1], rows: [{ name: '甲', left: 35, days: [10, 20], hours: 24 }, { name: '乙', left: 0, days: [], hours: 0 }] });
+  assert.deepStrictEqual(X.parseOvertime(ow), { ym: [116, 1], rows: [{ title: '隊員', duty: [], name: '甲', left: 35, days: [10, 20], hours: 24 }, { title: '隊員', duty: [], name: '乙', left: 0, days: [], hours: 0 }] });
   const mo = X.exportMonth(ExcelJS, data, 116, 1).worksheets[0];
   assert.strictEqual(mo.getCell('B1').value, '116年1月 換休'); assert.strictEqual(mo.getCell('C21').value, '甲'); assert.strictEqual(mo.getCell('C22').value, '(11401)0110-08-10'); assert.strictEqual(mo.getCell('A21').value, 1); assert.throws(() => X.parseRoster(wb), /看不出/);
   global.window = {}; require('../layout.js');

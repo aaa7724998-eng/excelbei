@@ -2,7 +2,7 @@
   'use strict';
   const E = window.Engine, KEY = 'huanxiu-v1';
   const $ = (id) => document.getElementById(id);
-  const TABS = [['reg', '登記'], ['table', '扣時數表'], ['bal', '剩餘時數'], ['grant', '每月時數'], ['people', '人員']];
+  const TABS = [['reg', '登記'], ['table', '扣時數表'], ['bal', '剩餘時數'], ['grant', '每月時數'], ['people', '人員'], ['seal', '封存申請']];
   const t0 = new Date(), today = { y: t0.getFullYear() - 1911, m: t0.getMonth() + 1 }, NOW = E.ym(today.y, today.m);
   let db = { version: 1, people: [], leaves: [], issues: [] }, dirty = 0, lastBackup = '';
   let tab = 'reg', year = today.y, who = '', notice = [], storageOk = true;
@@ -19,6 +19,7 @@
       if (!ids.has(l.pid) || !/^\d{3}-\d\d-\d\d$/.test(l.date) || !(l.hours >= 1 && l.hours <= 12)) throw new Error('備份檔的登記資料有問題');
     });
     return { version: 1, people: d.people, leaves: d.leaves, issues: (Array.isArray(d.issues) ? d.issues : []).filter((i) => ids.has(i.pid)),
+      duty: d.duty && typeof d.duty === 'object' ? d.duty : {}, org: d.org && typeof d.org === 'object' ? d.org : null,
 keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
   }
   function load() {
@@ -251,6 +252,7 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
     const move = (i, d) => { const a = db.people; [a[i], a[i + d]] = [a[i + d], a[i]]; change('調整順序'); };
     const rows = db.people.map((p, i) => h('tr', { className: p.status ? 'gone' : '' }, h('td', {}, String(i + 1)),
       h('td', { 'data-label': '姓名' }, h('input', { className: 'txt', value: p.name, 'aria-label': '姓名', onchange: (e) => { const v = e.target.value.trim(); if (v) p.name = v; change('修改姓名'); } })),
+      h('td', { 'data-label': '職稱' }, h('input', { className: 'txt', value: p.title || '', placeholder: '隊員', 'aria-label': `${p.name} 職稱`, onchange: (e) => { p.title = e.target.value.trim(); change(`修改 ${p.name} 的職稱`); } })),
       h('td', { 'data-label': '狀態' }, h('input', { className: 'txt', value: p.status, placeholder: '例如：調走', 'aria-label': `${p.name} 狀態`, onchange: (e) => { p.status = e.target.value.trim(); change(`修改 ${p.name} 的狀態`); } })),
       h('td', { 'data-label': '可用時數' }, String(E.summary(calc(p).bal, refMonth()).usable)),
       h('td', {}, h('button', { className: 'small', disabled: i === 0, 'aria-label': `${p.name} 往前`, onclick: () => move(i, -1) }, '↑'), ' ', h('button', { className: 'small', disabled: i === db.people.length - 1, 'aria-label': `${p.name} 往後`, onclick: () => move(i, 1) }, '↓')),
@@ -261,7 +263,7 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
       } }, '清掉'))));
     return h('div', {}, h('form', { className: 'bar', onsubmit: add }, h('h2', {}, '人員'), name, h('button', { className: 'main' }, '新增')),
       h('p', { className: 'hint' }, '有人調走時在「狀態」打字就好，紀錄會保留、不能再登記。確定不需要紀錄了才按「清掉」。匯出的 Excel 最多放 35 人。'),
-      cards(h('thead', {}, h('tr', {}, ['', '姓名', '狀態', '可用時數', '順序', ''].map((x) => h('th', {}, x)))), h('tbody', {}, rows)));
+      cards(h('thead', {}, h('tr', {}, ['', '姓名', '職稱', '狀態', '可用時數', '順序', ''].map((x) => h('th', {}, x)))), h('tbody', {}, rows)));
   }
 
   // ---- 待確認：匯入時看不懂的格子
@@ -317,8 +319,16 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
   }
   let plan = null;
   const onDay = (pid, date) => db.leaves.filter((l) => l.pid === pid && l.date === date);
+  // 記住每個人哪幾天上班，封存申請要用（預定表優先，沒有才用超勤報表的執勤日）
+  function keepDuty(key, from, names) {
+    db.duty = db.duty || {}; if (db.duty[key] && db.duty[key].from === '預定表' && from !== '預定表') return;
+    const by = {}; db.people.forEach((p) => { const d = names[p.name.replace(/\s/g, '')]; if (d) by[p.id] = d; });
+    db.duty[key] = { from, by }; store();
+  }
   function openPlan(source) {
     const { months, list } = source;
+    for (const k in source.duty) keepDuty(k, '預定表', source.duty[k]);
+    if (source.org) { db.org = source.org; store(); }
     const find = (n) => db.people.find((p) => p.name.replace(/\s/g, '') === n);
     plan = { source, months, rows: list.map((x) => {
       const p = find(x.name), had = p ? onDay(p.id, x.date).reduce((a, l) => a + l.hours, 0) : 0;
@@ -367,6 +377,9 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
     const { ym: [y, m], rows } = source;
     const key = E.ym(y, m), pre = `${y}-${E.pad(m)}-`, find = (n) => db.people.find((p) => p.name.replace(/\s/g, '') === n);
     ot = { source, extra: [], y, m, key, unknown: rows.filter((r) => !find(r.name)).map((r) => r.name), grants: [], miss: [], notes: [] };
+    keepDuty(key, '超勤報表', Object.fromEntries(rows.filter((r) => r.duty.length).map((r) => [r.name, r.duty])));
+    let titled = 0; rows.forEach((r) => { const p = find(r.name); if (p && r.title && p.title !== r.title) { p.title = r.title; titled++; } });
+    if (titled) { snap = pack(); dirty++; store(); } // 只補職稱，不佔一步復原
     rows.forEach((r) => {
       const p = find(r.name); if (!p) return;
       const cur = p.grants[key]; ot.grants.push({ p, cur, left: r.left, on: (cur || 0) !== r.left || cur === undefined });
@@ -405,6 +418,31 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
       h('td', { 'data-label': '網頁原本' }, x.cur === undefined ? '（空白）' : String(x.cur)), h('td', { className: 'left', 'data-label': '報表' }, String(x.left)))))) : null);
   }
 
+  // ---- 封存申請
+  let sealAt = NOW; const sealOff = new Set();
+  function viewSeal() {
+    const y = E.yOf(sealAt), m = E.mOf(sealAt), src = sealAt - E.WINDOW, duty = (db.duty || {})[sealAt], sm = `${E.yOf(src)} 年 ${E.mOf(src)} 月`;
+    const org = db.org || { bureau: '', brigade: '', team: '' }, orgOk = org.bureau && org.brigade && org.team;
+    const all = db.people.map((p) => ({ p, name: p.name, title: p.title || '隊員', noDuty: !(duty && duty.by[p.id]), ...E.seal(p.grants, mine(p), sealAt, duty && duty.by[p.id]) }));
+    const rows = all.filter((x) => x.rest > 0), key = (x) => sealAt + x.p.id, pick = rows.filter((x) => !sealOff.has(key(x))), short = pick.filter((x) => x.lack);
+    const ks = [...new Set([NOW + 1, NOW, NOW - 1, NOW - 2, sealAt, ...Object.keys(db.duty || {}).map(Number)])].sort((a, b) => b - a);
+    const save = async (make, name) => { try { download(new Blob([await make(await excelJS(), pick, y, m, org).xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), name); } catch (e) { fail(e); } };
+    const tag = `${E.yOf(src)}年${E.mOf(src)}月封存`, days = (a) => a.map((q) => `${m}/${q.day}${q.hours < 12 ? `(${q.hours})` : ''}`).join('、');
+    const orgIn = (k, t) => h('label', {}, `${t} `, h('input', { className: 'txt', value: org[k] || '', onchange: (e) => { db.org = { ...org, [k]: e.target.value.trim() }; store(); render(); } }));
+    return h('div', {}, h('div', { className: 'bar' }, h('h2', {}, '封存申請'),
+      h('label', {}, '辦理月份 ', h('select', { onchange: (e) => { sealAt = +e.target.value; render(); } }, ks.map((k) => h('option', { value: String(k), selected: k === sealAt }, `${E.yOf(k)}年${E.mOf(k)}月`)))),
+      h('button', { className: 'main', disabled: !pick.length || !orgOk || short.length > 0, onclick: () => save(window.Excel.exportForms, `${tag}申請書.xlsx`) }, `匯出申請書（${pick.length} 人）`),
+      h('button', { className: 'main', disabled: !pick.length || !orgOk, onclick: () => save(window.Excel.exportSummary, `${tag}彙整表.xlsx`) }, '匯出彙整表')),
+    h('p', { className: 'hint' }, `${sm}的時數到 ${y} 年 ${m} 月底滿兩年。准＝這個月換休扣掉的；駁＝沒休完、要封存的，自動排在上班日，不會排到有換休的日子。全部休完的 ${all.filter((x) => x.before > 0 && !x.rest).length} 人不用填。`),
+    !duty ? h('div', { className: 'msg' }, h('b', {}, `還沒有 ${y} 年 ${m} 月的上班日`), h('div', {}, '請先匯入那個月的勤務預定表，並登記上面的換休，才能排駁的日期。'), h('button', { className: 'small', onclick: () => $('fRoster').click() }, '匯入預定表')) : h('p', { className: 'hint' }, `上班日來自${duty.from}。`),
+    duty && short.length ? h('div', { className: 'msg' }, `${short.map((x) => `${x.name}${x.noDuty ? '沒有上班日資料' : `上班日不夠，還差 ${x.lack} 小時沒地方排`}`).join('\n')}\n請取消勾選，或確認預定表後再匯出申請書。`) : null,
+    !orgOk ? h('div', { className: 'msg warn bar' }, '單位名稱（匯入預定表會自動帶入）：', orgIn('bureau', '局'), orgIn('brigade', '第幾大隊'), orgIn('team', '分隊')) : null,
+    rows.length ? cards(h('thead', {}, h('tr', {}, ['姓名', '要填', '職稱', '將屆時數', '准', '准的日期', '駁', '駁的日期'].map((t) => h('th', {}, t)))), h('tbody', {}, rows.map((x) => h('tr', { className: sealOff.has(key(x)) ? 'off' : '' }, h('td', {}, title(x.p)),
+      h('td', { className: 'pick' }, h('input', { type: 'checkbox', checked: !sealOff.has(key(x)), 'aria-label': `${x.name} 要填`, onchange: (e) => { if (e.target.checked) sealOff.delete(key(x)); else sealOff.add(key(x)); render(); } })),
+      h('td', { 'data-label': '職稱' }, x.title), h('td', { 'data-label': '將屆時數' }, String(x.before)), h('td', { 'data-label': '准' }, String(x.used)), h('td', { 'data-label': '准的日期' }, days(x.ok)),
+      h('td', { className: 'left', 'data-label': '駁' }, String(x.rest)), h('td', { className: x.lack && duty ? 'short' : '', 'data-label': '駁的日期' }, days(x.no) + (x.lack && duty ? ` 還差 ${x.lack}` : '')))))) : h('p', {}, `${sm}的時數沒有要封存的。`));
+  }
+
   function viewEmpty() {
     return h('section', { className: 'card empty' }, h('h2', {}, '開始使用'), h('ul', {},
       h('li', {}, h('button', { className: 'main', onclick: () => $('fExcel').click() }, '匯入 Excel'), '　把現在用的換休 Excel 讀進來'),
@@ -428,9 +466,9 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
     $('year').textContent = `${year} 年`;
     if ((tab === 'issues' && !db.issues.length) || (tab === 'plan' && !plan) || (tab === 'ot' && !ot)) tab = 'reg';
     $('tabs').replaceChildren(...TABS.concat(db.issues.length ? [['issues', `待確認 (${db.issues.length})`]] : []).map(([k, t]) => h('button', { role: 'tab', 'aria-selected': String(k === tab), onclick: () => { tab = k; plan = ot = null; notice = []; regMsg = []; render(); window.scrollTo(0, 0); }, 'aria-label': t },
-      phone.matches ? { table: '扣時數', bal: '剩餘', grant: '每月' }[k] || t : t)));
+      phone.matches ? { table: '扣時數', bal: '剩餘', grant: '每月', seal: '封存' }[k] || t : t)));
     const old = document.querySelector('.scroll,.people'), pos = old && [old.scrollLeft, old.scrollTop];
-    const v = db.people.length ? { reg: viewReg, table: viewTable, bal: viewBal, grant: viewGrant, people: viewPeople, issues: viewIssues, plan: viewPlan, ot: viewOt }[tab]() : viewEmpty();
+    const v = db.people.length ? { reg: viewReg, table: viewTable, bal: viewBal, grant: viewGrant, people: viewPeople, issues: viewIssues, plan: viewPlan, ot: viewOt, seal: viewSeal }[tab]() : viewEmpty();
     $('view').replaceChildren(...(notice.length ? [h('div', { className: 'msg warn', role: 'status' }, notice.join('\n'))] : []), v);
     const now = document.querySelector('.scroll,.people');
     if (pos && now && $('view').dataset.tab === tab) { now.scrollLeft = pos[0]; now.scrollTop = pos[1]; }
@@ -508,7 +546,7 @@ keepYears: d.keepYears && typeof d.keepYears === 'object' ? d.keepYears : {} };
       const J = await excelJS(), wb = new J.Workbook(); const buffer = await f.arrayBuffer(); await wb.xlsx.load(buffer);
       const r = window.Excel.importWorkbook(wb); notice = [];
       if (!(await replaceOk())) return render();
-      db = checkDb({ ...r.data, keepYears: db.keepYears }); who = '';
+      db = checkDb({ ...r.data, keepYears: db.keepYears, duty: db.duty, org: db.org }); who = '';
       notice = [`匯入完成：${db.people.length} 人、${db.leaves.length} 筆登記。`, ...(db.issues.length ? [`有 ${db.issues.length} 筆看不懂，列在下面，請確認。`] : []), ...r.warnings];
       await setTpl(window.Excel.usable(wb) ? { name: f.name, buffer } : null);
       tab = db.issues.length ? 'issues' : 'reg'; resetUndo(); change();

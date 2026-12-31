@@ -65,6 +65,25 @@
     return { usable, expiring, archived };
   }
 
-  const api = { FULL, WINDOW, ym, yOf, mOf, pad, label, parseInput, dateIdx, pieceText, allocate, summary, validDate };
+  /* 封存申請：滿兩年那個月（now-24）的時數，在 now 這個月辦理。
+     准 = 這個月實際換休、扣到那個月的時數；駁 = 沒休完的，依序排到上班日，一天最多 12 小時、零頭放最後。
+     duty 是上班的日（陣列），有換休的日子不會拿來駁。 */
+  function seal(grants, leaves, now, duty) {
+    const src = now - WINDOW, a = allocate(grants, leaves), ok = [], busy = new Set();
+    for (const l of leaves) if (dateIdx(l.date) === now) {
+      const d = +l.date.slice(-2); busy.add(d);
+      for (const q of a.result[l.id].pieces) if (q.src === src) { const x = ok.find((o) => o.day === d); if (x) x.hours += q.hours; else ok.push({ day: d, hours: q.hours }); }
+    }
+    ok.sort((x, y) => x.day - y.day);
+    const rest = Math.max(0, a.bal[src] || 0), no = []; let left = rest;
+    for (const d of [...new Set(duty || [])].sort((x, y) => x - y)) {
+      if (left <= 0) break; if (busy.has(d)) continue;
+      const h = Math.min(FULL, left); no.push({ day: d, hours: h }); left -= h;
+    }
+    const used = ok.reduce((s, x) => s + x.hours, 0);
+    return { src, before: rest + used, used, rest, ok, no, lack: left };
+  }
+
+  const api = { seal, FULL, WINDOW, ym, yOf, mOf, pad, label, parseInput, dateIdx, pieceText, allocate, summary, validDate };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(typeof self !== 'undefined' ? self : this);

@@ -47,28 +47,29 @@
   /* 勤務預定表：標題有「116年1月」，一列一天、一欄一人，只取「換休」。
      「換休3」的數字是當天休假順位，不是時數，所以一律先當整天。 */
   function parseRoster(wb) {
-    const list = [], months = [];
+    const list = [], months = [], duty = {}; let org = null;
     for (const s of wb.worksheets) {
       let ym = null, head = 0, dc = 0, nc = 0;
       for (let r = 1; r <= Math.min(s.rowCount, 15) && !head; r++) for (let c = 1; c <= s.columnCount; c++) {
         const t = text(s.getCell(r, c)).replace(/\s/g, ''), m = /(\d{3})年(\d{1,2})月/.exec(t);
-        if (m && !ym && +m[2] >= 1 && +m[2] <= 12) ym = [+m[1], +m[2]];
+        if (m && !ym && +m[2] >= 1 && +m[2] <= 12) { ym = [+m[1], +m[2]]; const o = /^(.+?局)第(.+?)大隊(.+?)分隊/.exec(t); if (o) org = { bureau: o[1], brigade: o[2], team: o[3] }; }
         if (t === '日期') dc = c;
         if (t === '姓名') { head = r; nc = c; break; }
       }
       if (!ym || !head || !dc) continue;
-      months.push(ym);
+      months.push(ym); const on = duty[E.ym(ym[0], ym[1])] = {};
       for (let r = head + 1; r <= s.rowCount; r++) {
         const d = +text(s.getCell(r, dc));
         if (!Number.isInteger(d) || !E.validDate(ym[0], ym[1], d)) continue;
         for (let c = nc + 1; c <= s.columnCount; c++) {
           const name = text(s.getCell(head, c)).replace(/\s/g, ''), v = text(s.getCell(r, c)).replace(/\s/g, '');
+          if (name && !v) (on[name] = on[name] || []).push(d); // 空白是上班
           if (name && v.startsWith('換休')) list.push({ name, date: `${ym[0]}-${E.pad(ym[1])}-${E.pad(d)}`, raw: v });
         }
       }
     }
     if (!months.length) throw new Error('看不出是勤務預定表（要有「116年1月」這樣的標題，以及「日期」「姓名」）');
-    return { months, list };
+    return { months, list, duty, org };
   }
 
   /* 超勤津貼報表（加班費印領清冊）：只讀姓名、補休、超勤未請領時數。
@@ -77,10 +78,11 @@
   function parseOvertime(wb) {
     const flat = (c) => text(c).replace(/\s/g, '');
     for (const s of wb.worksheets) {
-      let ym = null, head = 0, cn = 0, cr = 0, cl = 0;
+      let ym = null, head = 0, cn = 0, cr = 0, cl = 0, ct = 0, cw = 0;
       for (let r = 1; r <= Math.min(s.rowCount, 30) && !head; r++) for (let c = 1; c <= s.columnCount; c++) {
         const t = flat(s.getCell(r, c)), m = /(\d{3})年(\d{1,2})月.*(加班|超勤)/.exec(t);
         if (m && +m[2] >= 1 && +m[2] <= 12) ym = [+m[1], +m[2]];
+        if (t === '職稱') ct = c; if (t.startsWith('執勤時數')) cw = c;
         if (t.startsWith('姓名')) cn = c;
         if (t.startsWith('補休')) cr = c;
         if (t.includes('未請領')) { cl = c; head = r; }
@@ -91,8 +93,9 @@
         const c = s.getCell(r, cn); if (c.isMerged && c.master.address !== c.address) continue;
         const name = text(c).split(/\n/)[0].replace(/[A-Za-z]\d{6,}.*$/, '').replace(/\s/g, ''), left = text(s.getCell(r, cl));
         if (!name || !/^\d*(\.0+)?$/.test(left) || !/^\d*$/.test(flat(s.getCell(r + 1, cr)))) continue;
-        const days = (text(s.getCell(r, cr)).match(/\d{1,2}/g) || []).map(Number).filter((d) => E.validDate(ym[0], ym[1], d));
-        rows.push({ name, left: +left || 0, days, hours: +flat(s.getCell(r + 1, cr)) || 0 });
+        const list = (c) => (c ? (text(s.getCell(r, c)).match(/\d{1,2}/g) || []).map(Number).filter((d) => E.validDate(ym[0], ym[1], d)) : []);
+        const days = list(cr);
+        rows.push({ title: ct ? flat(s.getCell(r, ct)) : '', duty: list(cw), name, left: +left || 0, days, hours: +flat(s.getCell(r + 1, cr)) || 0 });
       }
       if (rows.length) return { ym, rows };
     }
@@ -139,6 +142,54 @@
     list.forEach((x, i) => { const k = i < half ? 0 : 1, r = 2 + (i % half); put(r, 14 + k, x.p.name, { size: 20, color: RED }, { fill: YEL }); put(r, 16 + k, x.n, { size: 20 }); });
     put(1, 18, '共', { name: '標楷體', size: 20 }, plain); put(2, 18, { formula: `SUM(P2:Q${half + 1})`, result: total }, { size: 20 }, plain);
     s.pageSetup = { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 1, printArea: `B$1:K$${last === 31 ? 34 : 32}`, margins: { left: 0.25, right: 0.25, top: 0.75, bottom: 0.75, header: 0.3, footer: 0.3 } };
+    return wb;
+  }
+
+  // 個人申請書：版面照空白申請表，一人一個分頁。只寫單字「勤」「准」「駁」，姓名、簽章留白，右下角小字註明是誰的
+  function exportForms(ExcelJS, rows, y, m, org) {
+    const wb = new ExcelJS.Workbook(), F = '新細明體', M = { style: 'medium' }, src = E.ym(y, m) - E.WINDOW, last = new Date(y + 1911, m, 0).getDate(), names = new Set();
+    rows.forEach((x) => {
+      let tab = x.name.replace(/[\\/?*[\]:]/g, '').slice(0, 28) || '申請書'; for (let i = 2; names.has(tab); i++) tab = `${x.name.slice(0, 25)}(${i})`; names.add(tab);
+      const s = wb.addWorksheet(tab, { properties: { defaultRowHeight: 15.75 } }), a = (o) => Object.assign({ horizontal: 'center', vertical: 'middle' }, o);
+      s.getColumn(1).width = 12.57; for (let c = 2; c <= 8; c++) s.getColumn(c).width = 10.57;
+      for (let r = 1; r <= 36; r++) s.getRow(r).height = r < 5 ? 15 : r < 9 ? 15.75 : r === 9 ? 19.9 : r < 30 ? ((r - 10) % 4 ? 28.15 : 16.5) : 16.9;
+      const u = (t) => ({ font: { name: F, size: 14, underline: true }, text: ` ${t} ` }), n = (t) => ({ font: { name: F, size: 14 }, text: t });
+      ['A1:H3', 'A4:H8', 'A9:H9', 'A30:H33', 'A34:H35'].forEach((q) => s.mergeCells(q));
+      Object.assign(s.getCell('A1'), { value: `${org.bureau}未報超勤時數換補休申請書`, font: { name: F, size: 18 }, alignment: a({ vertical: 'top' }) });
+      Object.assign(s.getCell('A4'), { alignment: { horizontal: 'left', vertical: 'middle', wrapText: true }, font: { name: F, size: 14 }, value: { richText: [n('     本人係第'), u(org.brigade), n('大隊'), u(org.team), n('分隊  職稱'), u(x.title || '      '), n('姓名 ___________ ，因'), n(`${E.yOf(src)}年`), u(E.mOf(src)), n('月尚餘未報超勤時數共'), u(x.before), n('小時，因補休期限將屆，擬申請於本'), n(`(${y})年`), u(m), n('月申請換休共'), u(x.before), n('時 (如附日曆表)，懇請鈞長核淮。')] } });
+      Object.assign(s.getCell('A9'), { value: `${y} 年 ${E.pad(m)} 月`, font: { name: F, size: 11 }, alignment: a() });
+      for (let w = 0; w < 5; w++) for (let k = 0; k < 4; k++) for (let c = 1; c <= 8; c++) {
+        const d = w * 7 + c - 1, o = x.ok.find((q) => q.day === d), z = x.no.find((q) => q.day === d), t = s.getCell(10 + w * 4 + k, c);
+        t.value = c === 1 ? ['日期', '排班(勤/休)', '申請換休', '換休(准/駁)'][k] : d > last ? null : k === 0 ? d : !o && !z ? null : k === 1 ? '勤' : k === 2 ? (o || z).hours : o ? '准' : '駁';
+        t.font = { name: F, size: c > 1 && k ? 12 : 10, bold: k === 0 || (c === 1 && k === 3), color: c > 1 && k && o ? { argb: 'FFC00000' } : undefined };
+        t.alignment = a({ wrapText: true }); t.border = { left: M, right: M, top: M, bottom: M };
+      }
+      Object.assign(s.getCell('A30'), { value: `              因考量（本隊）需維持必要人力，申請換休日期准/駁於該日曆表所示，准予換休共(計___${x.used}___小時)；如確因業務需求調度人力支援，再依實際出勤紀錄覈實認定修正。`, font: { name: F, size: 12 }, alignment: { horizontal: 'left', vertical: 'top', wrapText: true } });
+      Object.assign(s.getCell('A34'), { value: '承辦人:____________________ 分隊主管:____________________ 大隊主管:____________________', font: { name: F, size: 12 }, alignment: { horizontal: 'left', vertical: 'middle' } });
+      Object.assign(s.getCell('H36'), { value: x.name, font: { name: F, size: 7, color: { argb: 'FF7F7F7F' } }, alignment: { horizontal: 'right', vertical: 'bottom' } });
+      s.pageSetup = { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 1, horizontalCentered: true, printArea: 'A$1:H$36', margins: { left: 0.7, right: 0.7, top: 1, bottom: 0.7, header: 0.3, footer: 0.3 } };
+    });
+    return wb;
+  }
+
+  // 分隊彙整表：左邊是要交的（列印範圍 B:H），右邊是對照用的天數
+  function exportSummary(ExcelJS, rows, y, m, org) {
+    const wb = new ExcelJS.Workbook(), s = wb.addWorksheet('各單位未報超勤時數換補休統計--分隊彙整'), src = E.ym(y, m) - E.WINDOW;
+    const t = { style: 'thin' }, box = { left: t, right: t, top: t, bottom: t }, fill = (c) => ({ type: 'pattern', pattern: 'solid', fgColor: { argb: c } }), K = '標楷體';
+    const put = (r, c, v, font, f, border = box) => { const x = s.getCell(r, c); x.value = v; x.font = Object.assign({ name: K, size: 12 }, font); x.alignment = { horizontal: 'center', vertical: 'middle' }; x.border = border; if (f) x.fill = fill(f); };
+    [8.43, 11, 9, 11, 21.74, 17.12, 9.99, 9.99, 9.99, 5.62, 10.62, 6.5, 6.5, 8.43, 9.5, 11].forEach((w, i) => { s.getColumn(i + 1).width = w; });
+    for (let c = 2; c <= 8; c++) put(1, c, c === 2 ? `${org.bureau}第${org.brigade}大隊${org.team}分隊${E.yOf(src)}年 ${E.mOf(src)}月未報超勤時數換補休統計` : null, { size: 13 });
+    s.mergeCells('B1:H1'); s.getRow(1).height = 26.25; s.getRow(2).height = 18;
+    ['單位', '職稱', '姓名', '將屆未報時數(小時)', '申請換休(小時)', '准(小時)', '駁(小時)'].forEach((v, i) => put(2, i + 2, v));
+    ['份數', '', '時數', '換休'].forEach((v, i) => put(2, i + 10, v)); put(2, 14, '准天數', { bold: true, color: { argb: 'FF993300' } }); put(2, 15, '駁天數', { bold: true, color: { argb: 'FF333399' } }); put(2, 16, '駁剩餘時數', { bold: true, size: 9, color: { argb: 'FF333399' } });
+    rows.forEach((x, i) => {
+      const r = i + 3, f = (q, v) => ({ formula: q, result: v }), G = 'FFD9D9D9', big = (c) => ({ name: '新細明體', size: 16, bold: true, color: { argb: c } });
+      s.getRow(r).height = 21; put(r, 1, i + 1, { name: '新細明體' }, null, {});
+      [`${org.team}分隊`, x.title, x.name, x.before, x.before, x.used].forEach((v, k) => put(r, k + 2, v)); put(r, 8, f(`F${r}-G${r}`, x.rest), {}, 'FFFFFF00');
+      put(r, 10, i + 1, {}, G); put(r, 11, x.name, {}, G); put(r, 12, f(`E${r}`, x.before), {}, G); put(r, 13, f(`G${r}`, x.used), {}, G);
+      put(r, 14, f(`QUOTIENT(G${r},12)`, Math.floor(x.used / 12)), big('FF993300')); put(r, 15, f(`QUOTIENT(H${r},12)`, Math.floor(x.rest / 12)), big('FF333399')); put(r, 16, f(`MOD(H${r},12)`, x.rest % 12), big('FF333399'));
+    });
+    s.pageSetup = { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0, printArea: `B$1:H$${rows.length + 2}`, margins: { left: 0.7, right: 0.7, top: 0.75, bottom: 0.75, header: 0.3, footer: 0.3 } };
     return wb;
   }
 
@@ -513,6 +564,6 @@
     g.getColumn(1).width = 20; for (let c = 2; c <= last; c++) g.getColumn(c).width = 14;
   }
 
-  const api = { importWorkbook, exportWorkbook, parsePiece, parseRoster, parseOvertime, exportMonth, regYears, usable };
+  const api = { importWorkbook, exportWorkbook, parsePiece, parseRoster, parseOvertime, exportMonth, exportForms, exportSummary, regYears, usable };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Excel = api;
 })(typeof self !== 'undefined' ? self : this);
