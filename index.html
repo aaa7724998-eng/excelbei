@@ -8,7 +8,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <title>換休登記</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css?v=7ad21ad3f2">
+<link rel="stylesheet" href="style.css?v=bca74b87fc">
 </head>
 <body>
 <header>
@@ -18,11 +18,12 @@
   <button id="bMenu" aria-expanded="false" aria-controls="files">檔案</button>
   <div class="files" id="files">
     <span id="saved" role="status"></span>
+    <button id="bRoster">匯入預定表</button>
     <button id="bExport">匯出 Excel</button>
     <button id="bBackup" class="main">下載備份</button>
     <button id="bClose">關閉檔案</button>
   </div>
-  <input type="file" id="fExcel" accept=".xlsx" hidden><input type="file" id="fJson" accept=".json" hidden><input type="file" id="fTpl" accept=".xlsx" hidden>
+  <input type="file" id="fExcel" accept=".xlsx" hidden><input type="file" id="fJson" accept=".json" hidden><input type="file" id="fRoster" accept=".xlsx" hidden><input type="file" id="fTpl" accept=".xlsx" hidden>
 </header>
 <main id="view"><p>載入中… 如果一直停在這裡，請按 Ctrl + F5 重新整理。</p></main>
 <dialog id="dlg"><p id="dlgText"></p><div class="row"><button id="dlgNo">取消</button><button id="dlgAlt" hidden></button><button id="dlgYes" class="main">確定</button></div></dialog>
@@ -36,7 +37,7 @@
 <div class="row"><button id="xNo">取消</button><button id="xYes" class="main">匯出</button></div></dialog>
 <noscript>這個網頁需要開啟 JavaScript。</noscript>
 <script src="engine.js?v=dcdee66e6d"></script>
-<script src="excel.js?v=524098a4f6"></script>
-<script src="app.js?v=2028008eff"></script>
+<script src="excel.js?v=246d657627"></script>
+<script src="app.js?v=2bc5d184fb"></script>
 </body>
 </html>

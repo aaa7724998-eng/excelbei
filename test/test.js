@@ -47,6 +47,12 @@ assert.strictEqual(X.parsePiece('(11201)622', 112).date, '112-06-22');
   // 匯出再匯入：餘額、登記、狀態、待確認都要一樣，不管留不留登記分頁
   const b0 = data.people.map((q) => E.allocate(q.grants, data.leaves.filter((l) => l.pid === q.id)).bal);
   assert.deepStrictEqual(X.regYears(data, 116).map((x) => [x.year, x.count, x.auto]), [[115, 2, false], [116, 1, true], [117, 0, false]]);
+  // 勤務預定表：只取換休，後面的數字是順位不是時數
+  const rw = new ExcelJS.Workbook(), rs = rw.addWorksheet('Table 1');
+  rs.getCell('C1').value = '某分隊116年2月預定表'; rs.getRow(2).values = ['日期', '姓名', '甲', '乙 ', '丙'];
+  rs.getRow(3).values = ['1', '一', '換休3', 'V1']; rs.getRow(4).values = [28, '日', '休假', '換休']; rs.getRow(5).values = ['30', '二', '換休'];
+  assert.deepStrictEqual(X.parseRoster(rw), { months: [[116, 2]], list: [{ name: '甲', date: '116-02-01', raw: '換休3' }, { name: '乙', date: '116-02-28', raw: '換休' }] });
+  assert.throws(() => X.importWorkbook(rw), /匯入預定表/); assert.throws(() => X.parseRoster(wb), /看不出/);
   global.window = {}; require('../layout.js');
   const tpl = { buffer: Buffer.from(window.HX_LAYOUT.data, 'base64'), nameRows: window.HX_LAYOUT.nameRows };
   for (const [keep, live] of [[[116]], [[]], [[115]], [[115, 116, 117]], [[116], 1], [[115, 116, 117], 1]]) {

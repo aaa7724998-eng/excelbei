@@ -44,9 +44,39 @@
     return '日期或時間不對';
   }
 
+  /* 勤務預定表：標題有「116年1月」，一列一天、一欄一人，只取「換休」。
+     「換休3」的數字是當天休假順位，不是時數，所以一律先當整天。 */
+  function parseRoster(wb) {
+    const list = [], months = [];
+    for (const s of wb.worksheets) {
+      let ym = null, head = 0, dc = 0, nc = 0;
+      for (let r = 1; r <= Math.min(s.rowCount, 15) && !head; r++) for (let c = 1; c <= s.columnCount; c++) {
+        const t = text(s.getCell(r, c)).replace(/\s/g, ''), m = /(\d{3})年(\d{1,2})月/.exec(t);
+        if (m && !ym && +m[2] >= 1 && +m[2] <= 12) ym = [+m[1], +m[2]];
+        if (t === '日期') dc = c;
+        if (t === '姓名') { head = r; nc = c; break; }
+      }
+      if (!ym || !head || !dc) continue;
+      months.push(ym);
+      for (let r = head + 1; r <= s.rowCount; r++) {
+        const d = +text(s.getCell(r, dc));
+        if (!Number.isInteger(d) || !E.validDate(ym[0], ym[1], d)) continue;
+        for (let c = nc + 1; c <= s.columnCount; c++) {
+          const name = text(s.getCell(head, c)).replace(/\s/g, ''), v = text(s.getCell(r, c)).replace(/\s/g, '');
+          if (name && v.startsWith('換休')) list.push({ name, date: `${ym[0]}-${E.pad(ym[1])}-${E.pad(d)}`, raw: v });
+        }
+      }
+    }
+    if (!months.length) throw new Error('看不出是勤務預定表（要有「116年1月」這樣的標題，以及「日期」「姓名」）');
+    return { months, list };
+  }
+
   function importWorkbook(wb) {
     const ws = wb.getWorksheet('換休管制表');
-    if (!ws) throw new Error('找不到「換休管制表」工作表');
+    if (!ws) {
+      let roster = true; try { parseRoster(wb); } catch (e) { roster = false; }
+      throw new Error(roster ? '這是勤務預定表。請先匯入換休的 Excel，再按「匯入預定表」。' : '找不到「換休管制表」工作表');
+    }
     if (text(ws.getCell('A1')) === OLD_MARK) throw new Error('這是舊版網頁匯出的檔案，只供查看。要還原資料請用「還原備份」。');
     const warnings = [], people = [], leaves = [], issues = [];
     let nid = 1;
@@ -412,6 +442,6 @@
     g.getColumn(1).width = 20; for (let c = 2; c <= last; c++) g.getColumn(c).width = 14;
   }
 
-  const api = { importWorkbook, exportWorkbook, parsePiece, regYears, usable };
+  const api = { importWorkbook, exportWorkbook, parsePiece, parseRoster, regYears, usable };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Excel = api;
 })(typeof self !== 'undefined' ? self : this);
